@@ -736,34 +736,54 @@ function privacyToggleMarkup(){const eye=privacyHidden?'<svg viewBox="0 0 24 24"
 function maskSensitiveValues(html){if(!privacyHidden||!sensitivePages.includes(state.page))return html;return html.replace(/(?:US\$|R\$|€)\s*[\d.,]+/g,'-----');}
 const state={artistMode:'payStudio',artistPeriodMode:'month',artistPeriodOffset:0,artistCurrency:'ALL',page:'dashboard',clientTab:'clientes',calendarView:'month',calendarDate:new Date(2026,9,27),clientSearch:'',clientSort:'name',financeTab:'movimentos',messageTab:'pendentes',settingsTab:'estudio',sessionFilter:'upcoming',selectedAgendaDate:null,editingAppointmentId:null,financeSearch:'',financeScope:'Todos',financeType:'Todos',financeCategory:'Todas',quickType:'Despesa',financePeriodMode:'month',financePeriodOffset:0,dashboardPeriodMode:'month',dashboardPeriodOffset:0,financeAnalysisScope:'Todos',analysisExpandedCategory:null,financeFilterOpen:false,recurringScope:'Todos',editingTransactionId:null};
 let pendingImportedContacts=[];
-const clients=[
+/* v2.141 — persistência local dos dados principais */
+function inkflowPersistentData(key, defaults){
+  const storageKey='inkflow:data:'+key;
+  let initial=defaults;
+  try{const raw=localStorage.getItem(storageKey);if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))initial=parsed;}}catch(err){console.warn('InkFlow: não foi possível carregar '+key,err);}
+  const cache=new WeakMap();
+  const persist=()=>{try{localStorage.setItem(storageKey,JSON.stringify(initial));}catch(err){console.error('InkFlow: falha ao salvar '+key,err);}};
+  const wrap=value=>{
+    if(!value||typeof value!=='object')return value;
+    if(cache.has(value))return cache.get(value);
+    const proxy=new Proxy(value,{
+      get(target,prop,receiver){return wrap(Reflect.get(target,prop,receiver));},
+      set(target,prop,next,receiver){const ok=Reflect.set(target,prop,next,receiver);if(ok)persist();return ok;},
+      deleteProperty(target,prop){const ok=Reflect.deleteProperty(target,prop);if(ok)persist();return ok;}
+    });
+    cache.set(value,proxy);return proxy;
+  };
+  return wrap(initial);
+}
+
+const clients=inkflowPersistentData('clients',[
 {id:1,name:'Mariana Costa',cpf:'123.456.789-00',address:'Rua das Flores, 120',phone:'(48) 99921-3344',birthday:'1996-04-18',email:'mariana@email.com',notes:'Prefere linhas finas e sessões pela manhã.',sessions:4,spent:2450,initials:'MC',color:'purple',last:'22 out, 2026'},
 {id:2,name:'Lucas Martins',cpf:'987.654.321-00',address:'Av. Central, 450',phone:'(48) 99813-7652',birthday:'1992-11-03',email:'lucas@email.com',notes:'Alergia relatada a alguns adesivos. Confirmar antes da sessão.',sessions:2,spent:1200,initials:'LM',color:'blue',last:'20 out, 2026'},
 {id:3,name:'Ana Beatriz',cpf:'321.654.987-00',address:'Rua do Sol, 85',phone:'(48) 99145-2201',birthday:'2000-07-12',email:'ana@email.com',notes:'Projeto floral no antebraço, em andamento.',sessions:3,spent:1850,initials:'AB',color:'green',last:'19 out, 2026'},
 {id:4,name:'Pedro Henrique',cpf:'456.789.123-00',address:'Rua XV de Novembro, 32',phone:'(48) 99906-1833',birthday:'1988-02-24',email:'pedro@email.com',notes:'Fechamento de braço — blackwork.',sessions:1,spent:680,initials:'PH',color:'',last:'17 out, 2026'},
-{id:5,name:'Camila Rocha',cpf:'654.321.987-00',address:'Rua das Acácias, 210',phone:'(48) 99231-5577',birthday:'1998-09-29',email:'camila@email.com',notes:'Primeira tatuagem. Enviar cuidados pós-sessão.',sessions:1,spent:450,initials:'CR',color:'purple',last:'16 out, 2026'}];
-const appointments=[
+{id:5,name:'Camila Rocha',cpf:'654.321.987-00',address:'Rua das Acácias, 210',phone:'(48) 99231-5577',birthday:'1998-09-29',email:'camila@email.com',notes:'Primeira tatuagem. Enviar cuidados pós-sessão.',sessions:1,spent:450,initials:'CR',color:'purple',last:'16 out, 2026'}]);
+const appointments=inkflowPersistentData('appointments',[
 {id:101,client:'Mariana Costa',artist:'Taffarel',date:'2026-10-27',time:'09:00',duration:180,type:'Fine line · Floral',total:850,deposit:250,status:'Confirmado',color:''},
 {id:102,client:'Lucas Martins',artist:'Julia Mendes',date:'2026-10-27',time:'13:30',duration:120,type:'Blackwork · Antebraço',total:1200,deposit:300,status:'Aguardando sinal',color:'purple'},
 {id:103,client:'Ana Beatriz',artist:'Taffarel',date:'2026-10-28',time:'10:00',duration:150,type:'Botânico · Continuação',total:600,deposit:200,status:'Confirmado',color:'blue'},
 {id:104,client:'Pedro Henrique',artist:'Rafael Lima',date:'2026-10-29',time:'14:00',duration:240,type:'Blackwork · Fechamento',total:1800,deposit:400,status:'Confirmado',color:'orange'},
 {id:105,client:'Camila Rocha',artist:'Taffarel',date:'2026-10-30',time:'09:30',duration:90,type:'Minimalista · Primeira tattoo',total:450,deposit:150,status:'Aguardando sinal',color:''},
 {id:106,client:'Mariana Costa',artist:'Taffarel',date:'2026-11-02',time:'10:00',duration:120,type:'Fine line · Retoque',total:300,deposit:100,status:'Confirmado',color:'purple'},
-{id:107,client:'Lucas Martins',artist:'Julia Mendes',date:'2026-11-04',time:'15:00',duration:180,type:'Blackwork · Continuação',total:750,deposit:200,status:'Confirmado',color:'blue'}];
-const anamneses=[];
-const artistStudios=[{id:1,name:'Meu estúdio',model:'percentage',value:30,currency:'BRL',status:'active'}];
+{id:107,client:'Lucas Martins',artist:'Julia Mendes',date:'2026-11-04',time:'15:00',duration:180,type:'Blackwork · Continuação',total:750,deposit:200,status:'Confirmado',color:'blue'}]);
+const anamneses=inkflowPersistentData('anamneses',[]);
+const artistStudios=inkflowPersistentData('artistStudios',[{id:1,name:'Meu estúdio',model:'percentage',value:30,currency:'BRL',status:'active'}]);
 const artistStudio=artistStudios[0];
 const appIcon=(name)=>({edit:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>',trash:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v7m6-7v7"/></svg>',archive:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v12h14V8m-9 4h4"/></svg>',thumbDown:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v10H4V10h3Zm0 0 3-7h2a2 2 0 0 1 2 2v5h4a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 1h-6l-3-4"/></svg>',thumbUp:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V4H4v10h3Zm0 0 3 7h2a2 2 0 0 0 2-2v-5h4a2 2 0 0 0 2-2l-2-7a2 2 0 0 0-2-1h-6l-3 4"/></svg>'}[name]||'');
-const studioArtists=[{id:1,name:'Julia Mendes',model:'percentage',value:30,currency:'BRL',status:'active'},{id:2,name:'Rafael Lima',model:'fixed',value:1500,currency:'BRL',status:'active'},{id:3,name:'Bruno Alves',model:'percentage',value:25,currency:'BRL',status:'active'}];
-const artistPayments=[];
-const transactions=[
+const studioArtists=inkflowPersistentData('studioArtists',[{id:1,name:'Julia Mendes',model:'percentage',value:30,currency:'BRL',status:'active'},{id:2,name:'Rafael Lima',model:'fixed',value:1500,currency:'BRL',status:'active'},{id:3,name:'Bruno Alves',model:'percentage',value:25,currency:'BRL',status:'active'}]);
+const artistPayments=inkflowPersistentData('artistPayments',[]);
+const transactions=inkflowPersistentData('transactions',[
 {desc:'Sessão · Mariana Costa',category:'Tatuagem',date:'27 out, 2026',type:'Receita',value:600,status:'Recebido',scope:'Estúdio',account:'Banco Inter · Estúdio'},
 {desc:'Aluguel do estúdio',category:'Estrutura',date:'25 out, 2026',type:'Despesa',value:1800,status:'Pago',scope:'Estúdio',account:'Banco Inter · Estúdio'},
 {desc:'Sinal · Lucas Martins',category:'Sinais',date:'24 out, 2026',type:'Receita',value:300,status:'Recebido',scope:'Estúdio',account:'Banco Inter · Estúdio'},
 {desc:'Materiais e descartáveis',category:'Materiais',date:'23 out, 2026',type:'Despesa',value:460,status:'Pago',scope:'Estúdio',account:'Banco Inter · Estúdio'},
 {desc:'Conta de energia',category:'Contas',date:'22 out, 2026',type:'Despesa',value:218.50,status:'Pendente',scope:'Estúdio',account:'Banco Inter · Estúdio'},
 {desc:'Sessão · Ana Beatriz',category:'Tatuagem',date:'21 out, 2026',type:'Receita',value:450,status:'Recebido',scope:'Estúdio',account:'Banco Inter · Estúdio'},
-{desc:'Internet',category:'Contas',date:'20 out, 2026',type:'Despesa',value:129.90,status:'Pendente'}];
+{desc:'Internet',category:'Contas',date:'20 out, 2026',type:'Despesa',value:129.90,status:'Pendente'}]);
 transactions.forEach((t,i)=>{if(t.id==null)t.id=-(i+1);});
 const navNames={dashboard:'Visão geral',agenda:'Agenda',clientes:'Clientes',sessoes:'Clientes',tatuadores:'Tatuadores',financeiro:'Financeiro',mensagens:'Mensagens',planos:'Planos e assinatura',configuracoes:'Configurações',login:'Entrar'};
 function pageHead(eyebrow,title,sub,action=''){let privacy=sensitivePages.includes(state.page)?privacyToggleMarkup():'';return `<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1 class="h1">${title}</h1><div class="subtitle">${sub}</div></div><div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">${privacy}${action}</div></div>`}
@@ -956,10 +976,10 @@ function renderSettings(){return `${pageHead('PERSONALIZAÇÃO','Configurações
 function renderLogin(){return `<div style="max-width:460px;margin:8vh auto;background:white;border:1px solid var(--line);border-radius:20px;padding:30px;box-shadow:var(--shadow)"><div class="brand" style="padding:0 0 25px;color:var(--ink)"><div class="brand-mark">✳</div><div><div class="brand-name">inkflow</div><div class="brand-sub" style="color:var(--muted)">Studio management</div></div></div><div class="eyebrow">BEM-VINDO DE VOLTA</div><h1 class="h1">Entre no seu estúdio.</h1><p class="subtitle" style="margin-bottom:24px">Acesse sua rotina, seus clientes e seu financeiro.</p><div class="field"><label>E-mail</label><input type="email" placeholder="voce@estudio.com.br"></div><div class="field section-gap"><label>Senha</label><input type="password" placeholder="Sua senha"></div><div style="display:flex;justify-content:flex-end;margin:10px 0 20px"><button class="btn ghost small" data-action="recover">Esqueci minha senha</button></div><button class="btn primary" style="width:100%" data-action="demo-login">Entrar na demonstração →</button><div class="notice">Protótipo visual: autenticação não conectada. Use o botão para visualizar o painel de exemplo.</div></div>`}
 // InkFlow v2: módulos de teste solicitados pelo estúdio
 state.financeView='movimentos';
-const demoAccounts=[{id:1,name:'Banco Inter · Estúdio',currency:'BRL',balance:8450,group:'Estúdio',status:'active'},{id:2,name:'Caixa do estúdio',currency:'BRL',balance:1250,group:'Estúdio',status:'active'},{id:3,name:'Nubank · Pessoal',currency:'BRL',balance:3200,group:'Pessoal',status:'active'},{id:4,name:'Carteira em dólar',currency:'USD',balance:1000,group:'Pessoal',status:'active'},{id:5,name:'Conta em euro',currency:'EUR',balance:800,group:'Pessoal',status:'active'}];
-const demoBills=[{name:'Aluguel do estúdio',value:1800,due:'2026-12-10',kind:'Estúdio',status:'Pendente',scope:'Estúdio',account:'Banco Inter · Estúdio'},{name:'Internet casa',value:119.9,due:'2026-12-06',kind:'Pessoal',status:'Atrasada'},{name:'Energia',value:218.5,due:'2026-12-12',kind:'Estúdio',status:'Pendente'}];
-const demoFixedExpenses=[{name:'Aluguel do estúdio',value:1800,currency:'BRL',scope:'Estúdio',dueDay:10},{name:'Internet casa',value:119.9,currency:'BRL',scope:'Pessoal',dueDay:6},{name:'Software de agenda',value:89.9,currency:'BRL',scope:'Estúdio',dueDay:15}];
-const demoCards=[{id:1,name:'Nubank pessoal',limit:10000,used:2500,close:8,due:15,currency:'BRL',group:'Pessoal',status:'active'},{id:2,name:'Inter estúdio',limit:8000,used:3200,close:10,due:17,currency:'BRL',group:'Estúdio',status:'active'}];
+const demoAccounts=inkflowPersistentData('demoAccounts',[{id:1,name:'Banco Inter · Estúdio',currency:'BRL',balance:8450,group:'Estúdio',status:'active'},{id:2,name:'Caixa do estúdio',currency:'BRL',balance:1250,group:'Estúdio',status:'active'},{id:3,name:'Nubank · Pessoal',currency:'BRL',balance:3200,group:'Pessoal',status:'active'},{id:4,name:'Carteira em dólar',currency:'USD',balance:1000,group:'Pessoal',status:'active'},{id:5,name:'Conta em euro',currency:'EUR',balance:800,group:'Pessoal',status:'active'}]);
+const demoBills=inkflowPersistentData('demoBills',[{name:'Aluguel do estúdio',value:1800,due:'2026-12-10',kind:'Estúdio',status:'Pendente',scope:'Estúdio',account:'Banco Inter · Estúdio'},{name:'Internet casa',value:119.9,due:'2026-12-06',kind:'Pessoal',status:'Atrasada'},{name:'Energia',value:218.5,due:'2026-12-12',kind:'Estúdio',status:'Pendente'}]);
+const demoFixedExpenses=inkflowPersistentData('demoFixedExpenses',[{name:'Aluguel do estúdio',value:1800,currency:'BRL',scope:'Estúdio',dueDay:10},{name:'Internet casa',value:119.9,currency:'BRL',scope:'Pessoal',dueDay:6},{name:'Software de agenda',value:89.9,currency:'BRL',scope:'Estúdio',dueDay:15}]);
+const demoCards=inkflowPersistentData('demoCards',[{id:1,name:'Nubank pessoal',limit:10000,used:2500,close:8,due:15,currency:'BRL',group:'Pessoal',status:'active'},{id:2,name:'Inter estúdio',limit:8000,used:3200,close:10,due:17,currency:'BRL',group:'Estúdio',status:'active'}]);
 function financeNav(){return `<div class="finance-nav-shell"><div class="finance-nav">${[['movimentos','☷','Lançamentos'],['contas','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H20v14H5.5A2.5 2.5 0 0 1 3 16.5z"/><path d="M3 8h17M15.5 13h2"/></svg>','Contas'],['analise','◔','Análises'],['visao','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h17"/><path d="M7 15v-3h3v3zM13 15V8h3v7zM19 15V4h2v11z"/></svg>','Visão geral'],['recorrentes','↻','Despesas fixas'],['tatuadores','♙','Tatuadores'],['atrasadas','!','Contas atrasadas'],['notificacoes','♧','Notificações']].map(([v,i,t])=>`<button data-action="finance-view" data-value="${v}" class="${state.financeView===v?'active':''}"><span>${i}</span><b>${t}</b></button>`).join('')}</div><button class="finance-nav-next" data-action="finance-nav-next" aria-label="Ver mais opções do financeiro" title="Deslize para ver mais opções">›</button></div>`}
 
 function renderRevenueExpenseChart(dashboard=false){
