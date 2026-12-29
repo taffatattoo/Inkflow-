@@ -801,7 +801,7 @@ function renderDashboard(){
  const incomeBRL=periodTransactions.filter(t=>t.type==='Receita'&&(t.currency||'BRL')==='BRL').reduce((s,t)=>s+Number(t.value||0),0);
  const expenseBRL=periodTransactions.filter(t=>t.type==='Despesa'&&(t.currency||'BRL')==='BRL').reduce((s,t)=>s+Number(t.value||0),0);
  const forecastPeriod=financePeriodRange(state.dashboardPeriodMode,state.dashboardPeriodOffset);
- const forecastAppointments=appointments.filter(a=>!a.isEvent&&a.status!=='Cancelado'&&(()=>{const d=new Date((a.date||'')+'T00:00:00');return !isNaN(d)&&d>=forecastPeriod.start&&d<forecastPeriod.end;})());
+ const now=new Date();now.setHours(0,0,0,0);const currentMonthStart=new Date(now.getFullYear(),now.getMonth(),1);const forecastAppointments=forecastPeriod.end<=currentMonthStart?[]:appointments.filter(a=>!a.isEvent&&a.status!=='Cancelado'&&(()=>{const d=new Date((a.date||'')+'T00:00:00');return !isNaN(d)&&d>=forecastPeriod.start&&d<forecastPeriod.end;})());
  const forecastByCurrency=['BRL','USD','EUR'].map(c=>({currency:c,total:forecastAppointments.filter(a=>(a.currency||'BRL')===c).reduce((sum,a)=>sum+Math.max(0,Number(a.total||0)-appointmentPaymentsTotal(a)),0)})).filter(x=>x.total>0);
  const forecastValue=forecastByCurrency.length?forecastByCurrency.map(x=>moneyIn(x.total,x.currency)).join(' · '):moneyIn(0,'BRL');
  return `${pageHead('TERÇA-FEIRA, 27 DE OUTUBRO','Bom dia, Taffarel 👋','Aqui está o resumo do seu estúdio hoje.',btn('＋ Novo agendamento','new-appointment','primary'))}
@@ -1657,8 +1657,6 @@ document.addEventListener('pointercancel',()=>{if(financeSwipe){financeSwipe.row
   #appointmentForm .form-actions{display:grid!important;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)!important;gap:8px!important;}
   #appointmentForm .form-actions>.btn{width:100%!important;min-width:0!important;white-space:normal!important;min-height:48px!important;padding:10px 8px!important;font-size:14px!important;}
 }
-</style>
-
 
 /* v2.144 — alinhamento de pagamentos e correções de eventos */
 .event-detail-card{display:grid;gap:12px;padding:4px 0 12px}.event-detail-title{font-size:18px;font-weight:750;color:var(--ink);padding-bottom:8px}.event-detail-line{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}.event-detail-line b{color:var(--muted);font-weight:600}.event-detail-line span{text-align:right;white-space:pre-wrap;overflow-wrap:anywhere;max-width:65%}#appointmentForm #kindTattoo,#appointmentForm #kindEvent{font-weight:650;letter-spacing:-.2px}
@@ -1668,3 +1666,5 @@ document.addEventListener('pointercancel',()=>{if(financeSwipe){financeSwipe.row
 /* v2.145: compact payment date and aligned controls */
 .appointment-payment-row input[name=paymentDate]{font-variant-numeric:tabular-nums;text-align:center;letter-spacing:-.35px;box-sizing:border-box}
 @media(max-width:600px){#appointmentForm .appointment-payment-row{align-items:end;gap:6px}.appointment-payment-row .field label{font-size:11px;min-height:16px}.appointment-payment-row input{height:44px!important;min-height:44px!important;padding:8px 6px!important;font-size:14px!important;line-height:1.2!important}.appointment-payment-row input[name=paymentDate]{letter-spacing:-.5px}.appointment-payment-remove{height:44px!important}}
+
+</style>
