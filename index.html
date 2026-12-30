@@ -1097,31 +1097,16 @@ function inkflowISOToFinanceDate(iso){
 }
 function inkflowSyncAppointmentReceipts(){
  const today=new Date();today.setHours(0,0,0,0);
- const hasKey=key=>transactions.some(t=>t.autoSourceKey===key);
+ const findKey=key=>transactions.find(t=>t.autoSourceKey===key);
  let created=0;
+ const addReceipt=(key,data)=>{let existing=findKey(key);if(existing){if(!existing.balanceMovementApplied&&inkflowMovementAmount(existing)){inkflowApplyCurrentMovement(existing);existing.balanceMovementApplied=true;}return;}const item={id:Date.now()+created,autoSourceKey:key,...data};transactions.unshift(item);inkflowApplyCurrentMovement(item);item.balanceMovementApplied=true;created++;};
  appointments.forEach(ap=>{
   if(ap.isEvent===true||!ap.date||String(ap.status||'').toLowerCase().includes('cancel'))return;
-  const tattooDate=String(ap.date).slice(0,10);
-  const tattooDay=new Date(tattooDate+'T00:00:00');
+  const tattooDate=String(ap.date).slice(0,10),tattooDay=new Date(tattooDate+'T00:00:00');
   if(Number.isNaN(tattooDay.getTime()))return;
   const payments=appointmentPaymentList(ap);
-  payments.forEach((pay,index)=>{
-   const payDate=String(pay.date||tattooDate).slice(0,10);
-   const payDay=new Date(payDate+'T00:00:00');
-   if(!(pay.value>0)||Number.isNaN(payDay.getTime())||today<=payDay)return;
-   const key=`appointment:${ap.id}:payment:${pay.id??index}`;
-   if(hasKey(key))return;
-   transactions.unshift({id:Date.now()+created,autoSourceKey:key,desc:`Sinal · ${ap.observation||ap.type||ap.client||'Cliente'}`,category:'Sinais',date:inkflowISOToFinanceDate(payDate),type:'Receita',value:Number(pay.value),currency:ap.currency||'BRL',status:'Recebido',scope:'Estúdio',account:'Dinheiro em espécie'});
-   created++;
-  });
-  if(today>tattooDay){
-   const balance=Math.max(0,Number(ap.total||0)-payments.reduce((sum,p)=>sum+Number(p.value||0),0));
-   const key=`appointment:${ap.id}:completion`;
-   if(balance>0&&!hasKey(key)){
-    transactions.unshift({id:Date.now()+created,autoSourceKey:key,desc:`Tatuagem · ${ap.observation||ap.type||ap.client||'Cliente'}`,category:'Tatuagem',date:inkflowISOToFinanceDate(tattooDate),type:'Receita',value:balance,currency:ap.currency||'BRL',status:'Recebido',scope:'Estúdio',account:'Dinheiro em espécie'});
-    created++;
-   }
-  }
+  payments.forEach((pay,index)=>{const payDate=String(pay.date||tattooDate).slice(0,10),payDay=new Date(payDate+'T00:00:00');if(!(pay.value>0)||Number.isNaN(payDay.getTime())||today<=payDay)return;const key=`appointment:${ap.id}:payment:${pay.id??index}`;addReceipt(key,{desc:`Sinal · ${ap.observation||ap.type||ap.client||'Cliente'}`,category:'Sinais',date:inkflowISOToFinanceDate(payDate),type:'Receita',value:Number(pay.value),currency:ap.currency||'BRL',status:'Recebido',scope:'Estúdio',account:'Dinheiro em espécie'});});
+  if(today>tattooDay){const balance=Math.max(0,Number(ap.total||0)-payments.reduce((sum,p)=>sum+Number(p.value||0),0)),key=`appointment:${ap.id}:completion`;if(balance>0)addReceipt(key,{desc:`Tatuagem · ${ap.observation||ap.type||ap.client||'Cliente'}`,category:'Tatuagem',date:inkflowISOToFinanceDate(tattooDate),type:'Receita',value:balance,currency:ap.currency||'BRL',status:'Recebido',scope:'Estúdio',account:'Dinheiro em espécie'});}
  });
  return created;
 }
@@ -1209,7 +1194,7 @@ else if(a==='open-agenda-day')openAgendaDay(b.dataset.day);
 else if(a==='add-appointment-day'){let date=b.dataset.day;showModal('Adicionar horário',appointmentForm(null,date));}
 else if(a==='edit-appointment'){let ap=appointments.find(x=>x.id===id);if(ap)showModal('Alterar agendamento',appointmentForm(ap));}
 else if(a==='delete-appointment'){let ap=appointments.find(x=>x.id===id);if(ap)showModal('Excluir agendamento',`<p>Deseja realmente excluir o horário de <b>${ap.client}</b> em ${ap.date.split('-').reverse().join('/')} às ${ap.time}?</p><div class="form-actions"><button class="btn" data-action="open-agenda-day" data-day="${ap.date}">Cancelar</button><button class="btn primary" data-action="confirm-delete-appointment" data-id="${ap.id}">Sim, excluir</button></div>`);}
-else if(a==='confirm-delete-appointment'){let idx=appointments.findIndex(x=>x.id===id);if(idx>=0){let date=appointments[idx].date;appointments.splice(idx,1);closeModal();render();openAgendaDay(date);toast('Agendamento excluído nesta demonstração.')}}
+else if(a==='confirm-delete-appointment'){let idx=appointments.findIndex(x=>x.id===id);if(idx>=0){let date=appointments[idx].date,apId=appointments[idx].id,prefix=`appointment:${apId}:`;transactions.filter(t=>String(t.autoSourceKey||'').startsWith(prefix)).forEach(t=>{if(t.balanceMovementApplied){inkflowReverseMovement(t);t.balanceMovementApplied=false;}transactions.splice(transactions.indexOf(t),1);});appointments.splice(idx,1);closeModal();render();openAgendaDay(date);toast('Agendamento e recebimentos vinculados excluídos; saldos revertidos.')}}
 else if(a==='new-client')showModal('Cadastrar cliente',clientForm());
 else if(a==='edit-client'){let c=clients.find(x=>x.id===id);if(c)showModal('Editar cadastro do cliente',clientForm(c));}
 else if(a==='new-transaction')showModal('Novo lançamento financeiro',transactionForm());
