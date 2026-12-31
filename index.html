@@ -1774,9 +1774,23 @@ document.addEventListener('pointercancel',()=>{if(financeSwipe){financeSwipe.row
 .conversion-actions .btn{flex:1 1 145px;min-width:0;white-space:normal;line-height:1.25}
 @media(max-width:520px){.conversion-actions .btn{flex:1 1 100%;width:100%}}
 
-/* v2.167: detalhes da fatura como tela independente e fechável */
-.card-invoice-screen{position:fixed;inset:0;z-index:1200;background:var(--bg,#f5f6f8);overflow-y:auto;padding: max(18px,env(safe-area-inset-top)) 18px max(24px,env(safe-area-inset-bottom));}
-.card-invoice-screen-head{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:1000px;margin:0 auto 16px;padding-bottom:14px;border-bottom:1px solid var(--border,#ddd);}
-.card-invoice-screen>.panel,.card-invoice-screen>.finance-period-toolbar,.card-invoice-screen>.form-actions{max-width:1000px;margin-left:auto;margin-right:auto;}
+/* v2.168: tela de fatura fixa no eixo horizontal e ações adaptadas ao iPhone */
+.card-invoice-screen{position:fixed;inset:0;z-index:1200;width:100%;max-width:100vw;min-width:0;box-sizing:border-box;background:var(--bg,#f5f6f8);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;padding: max(18px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));}
+.card-invoice-screen *{box-sizing:border-box;min-width:0;}
+.card-invoice-screen-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;width:100%;max-width:1000px;margin:0 auto 16px;padding-bottom:14px;border-bottom:1px solid var(--border,#ddd);}
+.card-invoice-screen-head>div{flex:1 1 160px;min-width:0;}
+.card-invoice-screen-head>.btn{flex:0 0 auto;white-space:nowrap;}
+.card-invoice-screen>.panel,.card-invoice-screen>.finance-period-toolbar,.card-invoice-screen>.form-actions{width:100%;max-width:1000px;margin-left:auto;margin-right:auto;}
 .card-invoice-screen .finance-period-toolbar{margin-bottom:14px;}
+.card-invoice-screen .panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;}
+.card-invoice-screen .panel-head>div:first-child{flex:1 1 100%;min-width:0;}
+.card-invoice-screen .panel-head .form-actions{display:flex;flex-wrap:wrap;width:100%;gap:8px;}
+.card-invoice-screen .panel-head .form-actions .btn{flex:1 1 145px;min-width:0;white-space:normal;}
+@media(max-width:520px){
+ .card-invoice-screen{padding-left:12px;padding-right:12px;}
+ .card-invoice-screen .panel-head .form-actions{display:grid;grid-template-columns:minmax(0,1fr);}
+ .card-invoice-screen .panel-head .form-actions .btn{width:100%;min-width:0;}
+ .card-invoice-screen .due-row{max-width:100%;overflow:hidden;}
+ .card-invoice-screen .due-right{max-width:48%;flex-wrap:wrap;justify-content:flex-end;}
+}
 </style>
