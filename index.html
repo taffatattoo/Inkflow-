@@ -1441,15 +1441,29 @@ document.addEventListener('touchstart',e=>{let row=e.target.closest('.message-ta
 document.addEventListener('touchend',e=>{if(!messageSwipeNode)return;let dx=e.changedTouches[0].clientX-messageSwipeStartX,dy=e.changedTouches[0].clientY-messageSwipeStartY;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.25){document.querySelectorAll('.message-task-swipe.revealed').forEach(x=>x.classList.remove('revealed'));if(dx<0)messageSwipeNode.classList.add('revealed');else messageSwipeNode.classList.remove('revealed');}messageSwipeNode=null;},{passive:true});
 document.addEventListener('change',e=>{if(e.target?.name==='transferCurrency'){let form=e.target.closest('form'),currency=e.target.value;['fromAccount','toAccount'].forEach(n=>{let sel=form.querySelector(`[name="${n}"]`);if(!sel)return;let all=JSON.parse(sel.dataset.allOptions||'[]'),previous=sel.value;sel.innerHTML='<option value="">'+(n==='fromAccount'?'Selecione a origem':'Selecione o destino')+'</option>'+all.filter(o=>o.currency===currency).map(o=>`<option value="${o.id}">${o.label}</option>`).join('');if(all.some(o=>String(o.id)===String(previous)&&o.currency===currency))sel.value=previous;});}});
 document.addEventListener('click',async e=>{
-// v2.267 — ações de contas tratadas antes do roteador legado que converte IDs para Number().
+// v2.268 — ações de contas tratadas antes do roteador legado que converte IDs para Number().
 const accountActionButton=e.target.closest('[data-action]');
 if(accountActionButton){
  const accountAction=accountActionButton.dataset.action;
- if(['account-options','adjust-balance','edit-account'].includes(accountAction)){
+ if(['account-options','adjust-balance','edit-account','hide-account','delete-account','confirm-delete-account','restore-account'].includes(accountAction)){
   e.preventDefault();e.stopPropagation();
   const accountId=String(accountActionButton.dataset.id||'');
   const account=demoAccounts.find(x=>String(x.id)===accountId||String(x.dbId||'')===accountId);
   if(!account){toast('Não foi possível localizar esta conta. Atualize a tela e tente novamente.');return;}
+  if(accountAction==='delete-account'){if(!account){toast('Conta não encontrada.');return;}showModal('Confirmar exclusão da conta',`<p>Tem certeza de que deseja excluir <b>${account.name} · ${account.currency}</b>?</p><p class="subtitle">A conta deixará de aparecer nos seletores. O histórico financeiro será preservado.</p><div class="form-actions"><button type="button" class="btn" data-action="close-modal">Cancelar</button><button type="button" class="btn primary" data-action="confirm-delete-account" data-id="${account.id}">Excluir conta</button></div>`);return;}
+  if(accountAction==='hide-account'||accountAction==='restore-account'||accountAction==='confirm-delete-account'){
+   if(!account){toast('Não foi possível localizar esta conta.');return;}
+   if(accountAction==='delete-account'){return;}
+   if(accountAction==='confirm-delete-account'&&!confirm('Excluir esta conta do uso ativo? O histórico financeiro será preservado.'))return;
+   const previous=account.status;
+   try{
+    if(accountAction==='hide-account')await inkflowSetFinanceAccountState(account,{active:true,hidden:true});
+    else if(accountAction==='restore-account')await inkflowSetFinanceAccountState(account,{active:true,hidden:false});
+    else await inkflowSetFinanceAccountState(account,{active:false,hidden:false});
+    closeModal();render();toast(accountAction==='hide-account'?'Conta ocultada no Supabase.':accountAction==='restore-account'?'Conta restaurada no Supabase.':'Conta excluída do uso ativo. Histórico preservado.');
+   }catch(err){account.status=previous;toast('Não foi possível atualizar a conta no Supabase: '+(err.message||'erro desconhecido'));}
+   return;
+  }
   if(accountAction==='account-options'){
    showModal('Opções da conta',`<p><b>${account.name}</b></p><div class="form-actions"><button type="button" class="btn" data-action="edit-account" data-id="${account.id}">Editar</button><button type="button" class="btn" data-action="hide-account" data-id="${account.id}">Ocultar conta</button><button type="button" class="btn" style="color:#b94d48" data-action="delete-account" data-id="${account.id}">Apagar conta</button><button type="button" class="btn" data-action="close-modal">Cancelar</button></div>`);
   }else if(accountAction==='adjust-balance'){
@@ -1907,7 +1921,15 @@ async function inkflowSaveFinanceTransaction(entry){
 }
 
 function inkflowFinanceAccountFromDb(row){
- return {id:row.id,dbId:row.id,name:row.name||'Conta',currency:row.currency||'BRL',group:row.environment==='personal'?'Pessoal':'Estúdio',balance:Number(row.balance??row.initial_balance??0),initialBalance:Number(row.initial_balance??0),accountType:row.account_type||null,status:'active'};
+ return {id:row.id,dbId:row.id,name:row.name||'Conta',currency:row.currency||'BRL',group:row.environment==='personal'?'Pessoal':'Estúdio',balance:Number(row.balance??row.initial_balance??0),initialBalance:Number(row.initial_balance??0),accountType:row.account_type||null,status:row.active===false?'deleted':row.hidden===true?'hidden':'active'};
+}
+async function inkflowSetFinanceAccountState(account,{active=true,hidden=false}={}){
+ if(!account?.dbId||!inkflowStudioId)throw new Error('Conta sem vínculo válido com o Supabase.');
+ const {data,error}=await inkflowSupabase.from('finance_accounts').update({active,hidden,updated_at:new Date().toISOString()}).eq('id',account.dbId).eq('studio_id',inkflowStudioId).select('id,active,hidden').single();
+ if(error)throw error;
+ if(!data)throw new Error('O Supabase não confirmou a alteração da conta.');
+ account.status=data.active===false?'deleted':data.hidden?'hidden':'active';
+ return account;
 }
 async function inkflowSaveFinanceAccount(entry){
  const payload={studio_id:inkflowStudioId,name:String(entry.name||'').trim(),account_type:entry.accountType||'bank',environment:entry.group==='Pessoal'?'personal':'studio',currency:entry.currency||'BRL',balance:Number(entry.balance||0),initial_balance:Number(entry.balance||0)};
