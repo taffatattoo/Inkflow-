@@ -1113,38 +1113,48 @@ const demoBills=inkflowPersistentData('demoBills',[]);
 const demoFixedExpenses=inkflowPersistentData('demoFixedExpenses',[]);
 function fixedExpenseMonthlyValue(x){const v=Number(x.value||0);return x.recurrence==='Anual'?v/12:v;}
 function fixedExpenseDate(year,month,day){const last=new Date(year,month,0).getDate();return `${year}-${String(month).padStart(2,'0')}-${String(Math.min(Number(day)||1,last)).padStart(2,'0')}`;}
-function syncFixedExpenseDueTransactions(){
- const now=new Date(),todayISO=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
- demoFixedExpenses.forEach(x=>{
-  if(!x.id||x.active===false||!x.startDate||!['Mensal','Anual'].includes(x.recurrence))return;
-  const start=new Date(x.startDate+'T12:00:00');if(Number.isNaN(start.getTime()))return;
-  // Migra o lançamento inicial criado por versões anteriores, vinculando-o à ocorrência zero para impedir duplicação.
-  const legacyInitial=transactions.find(t=>!t.fixedExpenseId&&t.type==='Despesa'&&t.recurring&&String(t.desc||'')===String(x.name||'')&&String(t.date||'')===String(x.startDate||'')&&Number(t.value||0)===Number(x.value||0)&&String(t.currency||'BRL')===String(x.currency||'BRL'));
-  if(legacyInitial){Object.assign(legacyInitial,{fixedExpenseId:x.id,fixedDueDate:x.startDate,fixedPeriod:`${x.recurrence}:0`,fixedOccurrenceIndex:0,isFixedGenerated:true});}
-  const occurrenceLimit=x.recurrence==='Mensal'?24:10;
-  for(let i=0;i<occurrenceLimit;i++){
-   let year,month,day;
-   if(x.recurrence==='Mensal'){const d=new Date(start.getFullYear(),start.getMonth()+i,1,12);year=d.getFullYear();month=d.getMonth()+1;day=Number(x.dueDay||start.getDate());}
-   else{year=start.getFullYear()+i;month=Number(x.dueMonth||start.getMonth()+1);day=Number(x.dueDay||start.getDate());}
-   const occurrenceOverride=x.singleOccurrenceOverrides&&x.singleOccurrenceOverrides[i]||null;
-   if(occurrenceOverride&&occurrenceOverride.deleted)continue;
-   let date=fixedExpenseDate(year,month,day);if(x.dateOverrides&&x.dateOverrides[i])date=x.dateOverrides[i];if(occurrenceOverride&&occurrenceOverride.date)date=occurrenceOverride.date;
-   // As ocorrências futuras também são materializadas para aparecerem nos filtros dos próximos períodos.
-   const exists=transactions.some(t=>String(t.fixedExpenseId)===String(x.id)&&(
-    (Number.isInteger(t.fixedOccurrenceIndex)&&t.fixedOccurrenceIndex===i)||
-    (!Number.isInteger(t.fixedOccurrenceIndex)&&String(t.fixedDueDate||t.date||'').slice(0,7)===date.slice(0,7))
-   ));
-   if(exists)continue;
-   const accountId=occurrenceOverride&&Object.prototype.hasOwnProperty.call(occurrenceOverride,'accountId')?occurrenceOverride.accountId:x.accountId;
-   const linked=demoAccounts.find(a=>String(a.id)===String(accountId)&&a.status!=='deleted');
-   const generated={id:Date.now()+Math.floor(Math.random()*100000),desc:occurrenceOverride?.name||x.name,category:occurrenceOverride?.category||x.category||'Outros',date,type:'Despesa',value:Number(occurrenceOverride?.value??x.value??0),currency:occurrenceOverride?.currency||x.currency||'BRL',scope:occurrenceOverride?.scope||x.scope||'Estúdio',account:linked?linked.name:'',...(linked?{accountId:linked.id,movementAccountId:linked.id}:{}),status:'Pendente',isFixedGenerated:true,fixedExpenseId:x.id,fixedDueDate:date,fixedPeriod:`${x.recurrence}:${i}`,fixedOccurrenceIndex:i,recurring:true,recurrence:x.recurrence,sourceType:'recurring_expense_occurrence',sourceId:x.dbId||x.id};
-   transactions.push(generated);
-   if(x.dbId&&window.__inkflowUser){
-    const marker={inkflowRecurringOccurrence:{occurrenceIndex:i,dueDate:date,recurrence:x.recurrence}};
-    inkflowSaveFinanceTransaction({...generated,sourceType:'recurring_expense_occurrence',sourceId:x.dbId,notes:JSON.stringify(marker)}).then(saved=>{Object.assign(generated,saved,{fixedExpenseId:x.id,fixedOccurrenceIndex:i,fixedDueDate:date,isFixedGenerated:true,recurring:true,recurrence:x.recurrence});}).catch(err=>{console.error('Falha ao salvar ocorrência recorrente:',err);const at=transactions.indexOf(generated);if(at>=0)transactions.splice(at,1);toast('Uma despesa recorrente não foi sincronizada: '+(err.message||'erro'));});
+async function syncFixedExpenseDueTransactions(){
+ if(window.__fixedExpenseSyncPromise)return window.__fixedExpenseSyncPromise;
+ window.__fixedExpenseSyncPromise=(async()=>{
+  const now=new Date(),todayISO=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  for(const x of demoFixedExpenses){
+   if(!x.id||x.active===false||!x.startDate||!['Mensal','Anual'].includes(x.recurrence))continue;
+   const start=new Date(x.startDate+'T12:00:00');if(Number.isNaN(start.getTime()))continue;
+   const legacyInitial=transactions.find(t=>!t.fixedExpenseId&&t.type==='Despesa'&&t.recurring&&String(t.desc||'')===String(x.name||'')&&String(t.date||'')===String(x.startDate||'')&&Number(t.value||0)===Number(x.value||0)&&String(t.currency||'BRL')===String(x.currency||'BRL'));
+   if(legacyInitial)Object.assign(legacyInitial,{fixedExpenseId:x.id,fixedDueDate:x.startDate,fixedPeriod:`${x.recurrence}:0`,fixedOccurrenceIndex:0,isFixedGenerated:true});
+   const occurrenceLimit=x.recurrence==='Mensal'?24:10;
+   for(let i=0;i<occurrenceLimit;i++){
+    let year,month,day;
+    if(x.recurrence==='Mensal'){const d=new Date(start.getFullYear(),start.getMonth()+i,1,12);year=d.getFullYear();month=d.getMonth()+1;day=Number(x.dueDay||start.getDate());}
+    else{year=start.getFullYear()+i;month=Number(x.dueMonth||start.getMonth()+1);day=Number(x.dueDay||start.getDate());}
+    const occurrenceOverride=x.singleOccurrenceOverrides&&x.singleOccurrenceOverrides[i]||null;
+    if(occurrenceOverride&&occurrenceOverride.deleted)continue;
+    let date=fixedExpenseDate(year,month,day);if(x.dateOverrides&&x.dateOverrides[i])date=x.dateOverrides[i];if(occurrenceOverride&&occurrenceOverride.date)date=occurrenceOverride.date;
+    const exists=transactions.some(t=>String(t.fixedExpenseId)===String(x.id)&&(
+     (Number.isInteger(t.fixedOccurrenceIndex)&&t.fixedOccurrenceIndex===i)||
+     (!Number.isInteger(t.fixedOccurrenceIndex)&&String(t.fixedDueDate||t.date||'').slice(0,7)===date.slice(0,7))
+    ));
+    if(exists)continue;
+    const accountId=occurrenceOverride&&Object.prototype.hasOwnProperty.call(occurrenceOverride,'accountId')?occurrenceOverride.accountId:x.accountId;
+    const linked=demoAccounts.find(a=>String(a.id)===String(accountId)&&a.status!=='deleted');
+    const generated={id:Date.now()+Math.floor(Math.random()*100000),desc:occurrenceOverride?.name||x.name,category:occurrenceOverride?.category||x.category||'Outros',date,type:'Despesa',value:Number(occurrenceOverride?.value??x.value??0),currency:occurrenceOverride?.currency||x.currency||'BRL',scope:occurrenceOverride?.scope||x.scope||'Estúdio',account:linked?linked.name:'',...(linked?{accountId:linked.id,movementAccountId:linked.id}:{}),status:'Pendente',isFixedGenerated:true,fixedExpenseId:x.id,fixedDueDate:date,fixedPeriod:`${x.recurrence}:${i}`,fixedOccurrenceIndex:i,recurring:true,recurrence:x.recurrence,sourceType:'recurring_expense_occurrence',sourceId:x.dbId||x.id};
+    // Com regra remota, só inclui na lista após confirmação do Supabase.
+    if(x.dbId&&window.__inkflowUser){
+     const marker={inkflowRecurringOccurrence:{occurrenceIndex:i,dueDate:date,recurrence:x.recurrence}};
+     try{
+      const saved=await inkflowSaveFinanceTransaction({...generated,sourceType:'recurring_expense_occurrence',sourceId:x.dbId,notes:JSON.stringify(marker)});
+      Object.assign(generated,saved,{fixedExpenseId:x.id,fixedOccurrenceIndex:i,fixedDueDate:date,isFixedGenerated:true,recurring:true,recurrence:x.recurrence,sourceType:'recurring_expense_occurrence',sourceId:x.dbId});
+      transactions.push(generated);
+     }catch(err){
+      console.error('Falha ao salvar ocorrência recorrente:',err);
+      toast('Uma despesa recorrente não foi sincronizada: '+(err.message||'erro'));
+      throw err;
+     }
+    }else transactions.push(generated);
    }
   }
- });
+ })();
+ try{return await window.__fixedExpenseSyncPromise;}finally{window.__fixedExpenseSyncPromise=null;}
 }
 function applyFixedExpenseEdit(data,mode){
  const x=demoFixedExpenses.find(z=>String(z.id)===String(data.id));if(!x)return false;
@@ -1172,17 +1182,23 @@ function applyFixedExpenseEdit(data,mode){
  if(mode==='forward'){
   Object.assign(x,common,{startDate:newStart,dueDay:newDay,dueMonth:newMonth,...accountFields,active:true});
   // Reprograma somente ocorrências existentes a partir do índice âncora que ainda não foram pagas.
-  occurrences.forEach(t=>{const idx=Number.isInteger(t.fixedOccurrenceIndex)?t.fixedOccurrenceIndex:0;if(idx<selectedIndex||t.status==='Pago'||t.status==='Paga')return;let yy=baseDate.getFullYear(),mm=newRecurrence==='Anual'?newMonth:baseDate.getMonth()+1;if(newRecurrence==='Mensal'&&idx>selectedIndex){const dt=new Date(yy,mm-1+(idx-selectedIndex),1,12);yy=dt.getFullYear();mm=dt.getMonth()+1;}else if(newRecurrence==='Anual')yy+=idx-selectedIndex;const next=fixedExpenseDate(yy,mm,newDay);Object.assign(t,{desc:common.name,value,currency,scope:common.scope,category:common.category,date:next,fixedDueDate:next,fixedOccurrenceIndex:idx,fixedPeriod:`${newRecurrence}:${idx}`,recurrence:newRecurrence});if(account){t.account=account.name;t.accountId=account.id;t.movementAccountId=account.id;}else{t.account='';delete t.accountId;delete t.movementAccountId;}});
+  occurrences.forEach(t=>{const idx=Number.isInteger(t.fixedOccurrenceIndex)?t.fixedOccurrenceIndex:0;const occurrenceISO=String(t.date||t.fixedDueDate||'');const anchorISO=String((selected&& (selected.date||selected.fixedDueDate))||newStart||'');if(idx<selectedIndex||occurrenceISO<anchorISO||t.status==='Pago'||t.status==='Paga'||t.status==='Recebido')return;let yy=baseDate.getFullYear(),mm=newRecurrence==='Anual'?newMonth:baseDate.getMonth()+1;if(newRecurrence==='Mensal'&&idx>selectedIndex){const dt=new Date(yy,mm-1+(idx-selectedIndex),1,12);yy=dt.getFullYear();mm=dt.getMonth()+1;}else if(newRecurrence==='Anual')yy+=idx-selectedIndex;const next=fixedExpenseDate(yy,mm,newDay);Object.assign(t,{desc:common.name,value,currency,scope:common.scope,category:common.category,date:next,fixedDueDate:next,fixedOccurrenceIndex:idx,fixedPeriod:`${newRecurrence}:${idx}`,recurrence:newRecurrence});if(account){t.account=account.name;t.accountId=account.id;t.movementAccountId=account.id;}else{t.account='';delete t.accountId;delete t.movementAccountId;}});
   return true;
  }
  // Sem alteração de data: atualiza apenas os dados-base da recorrência; não reescreve ocorrências existentes.
  Object.assign(x,common,{startDate:newStart,dueDay:newDay,dueMonth:newMonth,...accountFields,active:true});return true;
 }
 
-async function persistFixedExpenseOccurrences(rule,fromIndex){
- const today=inkflowLocalDateISO();
- const affected=transactions.filter(t=>String(t.fixedExpenseId)===String(rule.id)&&t.isFixedGenerated&&Number(t.fixedOccurrenceIndex)>=Number(fromIndex||0)&&String(t.date||'')>=today&&!['Pago','Paga','Recebido'].includes(String(t.status||'')));
- for(const t of affected){if(!t.dbId)continue;const idx=Number(t.fixedOccurrenceIndex||0),date=t.date||t.fixedDueDate;const marker={inkflowRecurringOccurrence:{occurrenceIndex:idx,dueDate:date,recurrence:rule.recurrence}};t.notes=JSON.stringify(marker);t.sourceType='recurring_expense_occurrence';t.sourceId=rule.dbId||rule.id;const saved=await inkflowUpdateFinanceTransaction(t);Object.assign(t,saved,{fixedExpenseId:rule.id,fixedOccurrenceIndex:idx,fixedDueDate:date,isFixedGenerated:true,recurring:true,recurrence:rule.recurrence});}
+async function persistFixedExpenseOccurrences(rule,fromIndex,mode='forward'){
+ const selectedIndex=Number(fromIndex||0),today=inkflowLocalDateISO();
+ const affected=transactions.filter(t=>String(t.fixedExpenseId)===String(rule.id)&&t.isFixedGenerated&&Number(t.fixedOccurrenceIndex)>=selectedIndex&&(mode==='one'?Number(t.fixedOccurrenceIndex)===selectedIndex:true)&&String(t.date||'')>=today&&!['Pago','Paga','Recebido'].includes(String(t.status||'')));
+ for(const t of affected){
+  if(!t.dbId)continue;
+  const idx=Number(t.fixedOccurrenceIndex||0),date=t.date||t.fixedDueDate;
+  const marker={inkflowRecurringOccurrence:{occurrenceIndex:idx,dueDate:date,recurrence:t.recurrence||rule.recurrence}};
+  const saved=await inkflowUpdateFinanceTransaction({...t,notes:JSON.stringify(marker),sourceType:'recurring_expense_occurrence',sourceId:rule.dbId||rule.id});
+  Object.assign(t,saved,{fixedExpenseId:rule.id,fixedOccurrenceIndex:idx,fixedDueDate:date,isFixedGenerated:true,recurring:true,recurrence:t.recurrence||rule.recurrence,sourceType:'recurring_expense_occurrence',sourceId:rule.dbId||rule.id});
+ }
 }
 async function deleteFixedExpenseFutureOccurrences(rule,fromIndex){
  const today=inkflowLocalDateISO();const affected=transactions.filter(t=>String(t.fixedExpenseId)===String(rule.id)&&t.isFixedGenerated&&Number(t.fixedOccurrenceIndex)>=Number(fromIndex||0)&&String(t.date||'')>=today&&!['Pago','Paga','Recebido'].includes(String(t.status||'')));
@@ -1279,7 +1295,7 @@ function processFinanceReminders(){
  for(const rule of rules){const key=c.id+'|'+rule;if(rule!=='overdue'&&sent[key]===today)continue;const n=new Notification('Lembrete financeiro',{body:c.desc+' · '+moneyIn(c.value,c.currency)+' · vencimento '+c.due.toLocaleDateString('pt-BR'),tag:'inkflow-finance-'+key,data:{kind:c.kind,id:c.id,cardId:c.item.cardId||null,period:c.item.period||null}});n.onclick=()=>{try{window.focus();if(c.kind==='transaction'){state.page='financeiro';state.financeView='movimentos';render();const t=transactions.find(x=>String(x.id)===c.id);if(t)openTransactionEditor(t);}else{state.page='financeiro';const rec=cardInvoices.find(x=>String(x.cardId)===String(c.item.cardId)&&x.period===c.item.period);const card=cardInvoiceHistoricalCard(rec)||demoCards.find(x=>String(x.id)===String(c.item.cardId));if(card)openCardInvoice(card,c.item.period);}}finally{n.close();}};sent[key]=today;}}
  try{localStorage.setItem('inkflowFinanceReminderSent',JSON.stringify(sent))}catch(e){}
 }
-function renderFinance(){if(!window.__skipFixedSyncOnce)syncFixedExpenseDueTransactions();window.__skipFixedSyncOnce=false;let financePeriod=financePeriodRange(),periodTransactions=transactions.filter(t=>inFinancePeriod(t,financePeriod)),inc=periodTransactions.filter(t=>!t.isBalanceAdjustment&&!t.isInternalTransfer&&!t.isCreditCardPurchase&&!t.isCardInvoiceAdjustment&&!t.isCardInvoiceCarry&&t.type==='Receita').reduce((s,t)=>s+Number(t.value||0),0),out=periodTransactions.filter(t=>!t.isBalanceAdjustment&&!t.isInternalTransfer&&!t.isCreditCardPurchase&&!t.isCardInvoiceAdjustment&&!t.isCardInvoiceCarry&&t.type==='Despesa').reduce((s,t)=>s+Number(t.value||0),0);let incLabel=formatCurrencyTotals(currencyTotals(periodTransactions,'Receita')),outLabel=formatCurrencyTotals(currencyTotals(periodTransactions,'Despesa'));let head=pageHead('CONTROLE FINANCEIRO','Financeiro','',btn('＋ Lançamento rápido','quick-entry','primary finance-quick-top'));let body='';
+function renderFinance(){if(!window.__skipFixedSyncOnce)syncFixedExpenseDueTransactions().catch(err=>console.error('Falha na sincronização das despesas recorrentes:',err));window.__skipFixedSyncOnce=false;let financePeriod=financePeriodRange(),periodTransactions=transactions.filter(t=>inFinancePeriod(t,financePeriod)),inc=periodTransactions.filter(t=>!t.isBalanceAdjustment&&!t.isInternalTransfer&&!t.isCreditCardPurchase&&!t.isCardInvoiceAdjustment&&!t.isCardInvoiceCarry&&t.type==='Receita').reduce((s,t)=>s+Number(t.value||0),0),out=periodTransactions.filter(t=>!t.isBalanceAdjustment&&!t.isInternalTransfer&&!t.isCreditCardPurchase&&!t.isCardInvoiceAdjustment&&!t.isCardInvoiceCarry&&t.type==='Despesa').reduce((s,t)=>s+Number(t.value||0),0);let incLabel=formatCurrencyTotals(currencyTotals(periodTransactions,'Receita')),outLabel=formatCurrencyTotals(currencyTotals(periodTransactions,'Despesa'));let head=pageHead('CONTROLE FINANCEIRO','Financeiro','',btn('＋ Lançamento rápido','quick-entry','primary finance-quick-top'));let body='';
 if(state.financeView==='tatuadores'){body=renderArtists(false);}else if(state.financeView==='visao'){
  const scopeFilter=t=>(state.financeScope==='Todos'||(t.scope||'Estúdio')===state.financeScope);
  const overviewTransactions=transactions.filter(t=>scopeFilter(t)&&!t.isBalanceAdjustment&&!t.isInternalTransfer&&!t.isCardInvoicePayment&&!t.isCardInvoiceCarry&&!t.transferLinked&&inFinancePeriod(t,financePeriod));
@@ -1454,6 +1470,9 @@ document.addEventListener('change',e=>{if(e.target?.name==='transferCurrency'){l
 document.addEventListener('click',async e=>{
 // v2.272 — correção dos botões e proteção das contas padrão.
 // v2.274 — preserva UUIDs dos lançamentos nas ações de editar, excluir, pagar e desfazer pagamento.
+ // v2.276 — geração recorrente aguarda confirmação do Supabase e sincroniza na inicialização.
+// v2.278 — edição individual/futura sincronizada e exclusão remove histórico de pagamento com estorno pelo trigger.
+// v2.279 — protege parcelas anteriores à ocorrência selecionada sem bloquear correções manuais por data.
 // v2.270 — persistência de exclusão e lançamentos de ajuste de saldo no Supabase.
 const accountActionButton=e.target.closest('[data-action]');
 if(accountActionButton){
@@ -1556,7 +1575,7 @@ else if(a==='finance-period-reset'){state.financePeriodOffset=0;render()}
 else if(a==='go-agenda'){state.page='agenda';render()}
 else if(a==='recurring-scope'){state.recurringScope=b.dataset.value;render()}
 else if(a==='edit-fixed-expense'){let fixedId=b.dataset.id,x=demoFixedExpenses.find(z=>String(z.id)===String(fixedId));if(!x)return;const today=inkflowLocalDateISO(),anchor=transactions.filter(t=>String(t.fixedExpenseId)===String(x.id)&&t.isFixedGenerated&&String(t.date||'')>=today&&!['Pago','Paga','Recebido'].includes(String(t.status||''))).sort((u,v)=>String(u.date).localeCompare(String(v.date)))[0],anchorIndex=Number.isInteger(anchor?.fixedOccurrenceIndex)?anchor.fixedOccurrenceIndex:0;showModal('Editar despesa fixa',`<form id="fixedExpenseEditForm" data-id="${x.id}" data-selected-index="${anchorIndex}" data-original-start="${x.startDate||''}" data-original-day="${x.dueDay||1}" data-original-month="${x.dueMonth||1}"><div class="field"><label>Descrição</label><input name="name" required value="${String(x.name||'').replace(/"/g,'&quot;')}"></div><div class="form-grid"><div class="field"><label>Valor</label><input name="value" type="number" min="0.01" step="0.01" required value="${Number(x.value||0)}"></div><div class="field"><label>Moeda</label><select name="currency"><option value="BRL" ${x.currency==='BRL'?'selected':''}>Real (BRL)</option><option value="USD" ${x.currency==='USD'?'selected':''}>Dólar (USD)</option><option value="EUR" ${x.currency==='EUR'?'selected':''}>Euro (EUR)</option></select></div><div class="field"><label>Classificação</label><select name="scope"><option ${x.scope==='Estúdio'?'selected':''}>Estúdio</option><option ${x.scope==='Pessoal'?'selected':''}>Pessoal</option></select></div><div class="field"><label>Conta vinculada</label><select name="accountId"><option value="" ${!demoAccounts.some(a=>String(a.id)===String(x.accountId)&&a.status!=='deleted')?'selected':''}>${!x.accountId||!demoAccounts.some(a=>String(a.id)===String(x.accountId)&&a.status!=='deleted')?'Sem conta vinculada — escolha ao pagar':'Selecione uma conta'}</option>${demoAccounts.filter(a=>a.status!=='deleted').map(a=>`<option value="${a.id}" ${String(x.accountId||'')===String(a.id)?'selected':''}>${a.name} · ${a.currency}</option>`).join('')}</select></div><div class="field"><label>Periodicidade</label><select name="recurrence"><option value="Mensal" ${x.recurrence==='Mensal'?'selected':''}>Mensal</option><option value="Anual" ${x.recurrence==='Anual'?'selected':''}>Anual</option></select></div><div class="field"><label>Dia do vencimento</label><input name="dueDay" type="number" min="1" max="31" required value="${x.dueDay||1}"></div><div class="field"><label>Mês (anual)</label><select name="dueMonth">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${Number(x.dueMonth||1)===i+1?'selected':''}>${i+1}</option>`).join('')}</select></div><div class="field"><label>Categoria</label><input name="category" value="${String(x.category||'Outros').replace(/"/g,'&quot;')}"></div><div class="field"><label>Início da recorrência</label><input name="startDate" type="date" value="${x.startDate||inkflowLocalDateISO()}" required></div></div><div class="notice">A alteração vale para os próximos vencimentos. Lançamentos pendentes ou pagos já gerados permanecem no histórico.</div><div class="form-actions"><button type="button" class="btn" data-action="close-modal">Cancelar</button><button class="btn primary" type="submit">Salvar alterações</button></div></form>`)}
-else if(a==='apply-fixed-edit'){let data=window.__pendingFixedExpenseEdit,mode=b.dataset.mode;window.__pendingFixedExpenseEdit=null;if(!data||!applyFixedExpenseEdit(data,mode)){toast('Não foi possível aplicar a alteração. Confira a conta vinculada.');return;}const rule=demoFixedExpenses.find(z=>String(z.id)===String(data.id));if(rule?.dbId){try{const saved=await inkflowUpdateRecurringExpense(rule);Object.assign(rule,saved);await persistFixedExpenseOccurrences(rule,Number(data.selectedOccurrenceIndex||0));}catch(err){toast('A alteração não foi salva integralmente no Supabase: '+(err.message||'erro'));return;}}window.__skipFixedSyncOnce=true;closeModal();render();toast(mode==='one'?'Somente a próxima ocorrência foi alterada.':'Esta e as próximas ocorrências foram atualizadas.');}
+else if(a==='apply-fixed-edit'){let data=window.__pendingFixedExpenseEdit,mode=b.dataset.mode;window.__pendingFixedExpenseEdit=null;if(!data||!applyFixedExpenseEdit(data,mode)){toast('Não foi possível aplicar a alteração. Confira a conta vinculada.');return;}const rule=demoFixedExpenses.find(z=>String(z.id)===String(data.id));if(rule?.dbId){try{if(mode!=='one'){const saved=await inkflowUpdateRecurringExpense(rule);Object.assign(rule,saved);}await persistFixedExpenseOccurrences(rule,Number(data.selectedOccurrenceIndex||0),mode);}catch(err){toast('A alteração não foi salva integralmente no Supabase: '+(err.message||'erro'));return;}}window.__skipFixedSyncOnce=true;closeModal();render();toast(mode==='one'?'Somente a próxima ocorrência foi alterada.':'Esta e as próximas ocorrências foram atualizadas.');}
 else if(a==='cancel-fixed-edit'){window.__pendingFixedExpenseEdit=null;closeModal();}
 else if(a==='delete-fixed-expense'){let x=demoFixedExpenses.find(z=>String(z.id)===String(b.dataset.id));if(x){const today=inkflowLocalDateISO(),anchor=transactions.filter(t=>String(t.fixedExpenseId)===String(x.id)&&t.isFixedGenerated&&String(t.date||'')>=today&&!['Pago','Paga','Recebido'].includes(String(t.status||''))).sort((u,v)=>String(u.date).localeCompare(String(v.date)))[0],anchorIndex=Number.isInteger(anchor?.fixedOccurrenceIndex)?anchor.fixedOccurrenceIndex:0;window.__pendingFixedDelete={id:x.id,selectedOccurrenceIndex:anchorIndex};showModal('Excluir despesa recorrente',`<p>As ocorrências anteriores serão preservadas. Escolha o alcance da exclusão:</p><div class="form-actions" style="display:grid;grid-template-columns:1fr"><button type="button" class="btn" data-action="delete-fixed-scope" data-mode="one">Excluir somente a próxima ocorrência</button><button type="button" class="btn primary" data-action="delete-fixed-scope" data-mode="forward">Excluir esta e as próximas ocorrências</button><button type="button" class="btn" data-action="cancel-fixed-delete">Cancelar</button></div>`);}}
 else if(a==='delete-fixed-scope'){const pending=window.__pendingFixedDelete,rule=pending&&demoFixedExpenses.find(z=>String(z.id)===String(pending.id)),mode=b.dataset.mode;if(!rule)return;try{const index=Number(pending.selectedOccurrenceIndex||0),today=inkflowLocalDateISO();if(mode==='one'){const target=transactions.find(t=>String(t.fixedExpenseId)===String(rule.id)&&Number(t.fixedOccurrenceIndex)===index&&String(t.date||'')>=today&&!['Pago','Paga','Recebido'].includes(String(t.status||'')));if(target){if(target.dbId)await inkflowDeleteFinanceTransaction(target);const at=transactions.indexOf(target);if(at>=0)transactions.splice(at,1);}rule.singleOccurrenceOverrides=rule.singleOccurrenceOverrides||{};rule.singleOccurrenceOverrides[index]={...(rule.singleOccurrenceOverrides[index]||{}),deleted:true};}else{await deleteFixedExpenseFutureOccurrences(rule,index);if(rule.dbId){const saved=await inkflowDeactivateRecurringExpense(rule);Object.assign(rule,saved);}else rule.active=false;}if(rule.dbId){const saved=await inkflowUpdateRecurringExpense(rule);Object.assign(rule,saved);}window.__pendingFixedDelete=null;closeModal();render();toast(mode==='one'?'Próxima ocorrência excluída. As anteriores foram preservadas.':'Ocorrências futuras excluídas. As anteriores foram preservadas.');}catch(err){toast('Não foi possível concluir a exclusão: '+(err.message||'erro'));}}
@@ -1888,8 +1907,37 @@ async function inkflowUpdateFinanceTransaction(entry){
 }
 async function inkflowDeleteFinanceTransaction(entry){
  if(!entry?.dbId)return;
+ // Remove pagamentos primeiro: o trigger process_finance_payment() reverte cada movimento
+ // no saldo. Não realizar estorno manual adicional.
+ const {error:paymentsError}=await inkflowSupabase.from('finance_payments').delete().eq('transaction_id',entry.dbId).eq('studio_id',inkflowStudioId);
+ if(paymentsError)throw paymentsError;
  const {error}=await inkflowSupabase.from('finance_transactions').delete().eq('id',entry.dbId).eq('studio_id',inkflowStudioId);
  if(error)throw error;
+
+ // Se o lançamento pertence a uma recorrência, registrar a ocorrência como excluída
+ // na regra de origem. Assim ela não reaparece na próxima sincronização.
+ const sourceType=String(entry.sourceType||'');
+ const ruleId=entry.sourceId||entry.fixedExpenseId;
+ if(sourceType==='recurring_expense_occurrence'&&ruleId){
+  let rule=demoFixedExpenses.find(x=>String(x.id)===String(ruleId)||String(x.dbId)===String(ruleId));
+  if(!rule?.dbId){
+   const {data,error:ruleReadError}=await inkflowSupabase.from('recurring_expenses').select('*').eq('id',ruleId).eq('studio_id',inkflowStudioId).maybeSingle();
+   if(ruleReadError)throw ruleReadError;
+   if(data)rule=inkflowRecurringFromDb(data);
+  }
+  if(rule?.dbId){
+   let index=Number.isInteger(Number(entry.fixedOccurrenceIndex))?Number(entry.fixedOccurrenceIndex):null;
+   if(index===null){
+    try{const note=JSON.parse(String(entry.notes||''));const marker=note?.inkflowRecurringOccurrence; if(Number.isInteger(Number(marker?.occurrenceIndex)))index=Number(marker.occurrenceIndex);}catch(e){}
+   }
+   if(index!==null){
+    rule.singleOccurrenceOverrides=rule.singleOccurrenceOverrides||{};
+    rule.singleOccurrenceOverrides[index]={...(rule.singleOccurrenceOverrides[index]||{}),deleted:true};
+    const saved=await inkflowUpdateRecurringExpense(rule);
+    Object.assign(rule,saved);
+   }
+  }
+ }
 }
 
 // v2.232 — histórico financeiro de pagamentos e estornos em finance_payments.
@@ -2106,6 +2154,7 @@ async function inkflowInitializeWorkspace(onCoreReady){
   // e dependências entre contas, categorias, transações, transferências e cartões.
   await inkflowLoadRecurringExpenses();
   await inkflowLoadFinanceTransactions();
+  await syncFixedExpenseDueTransactions();
   await inkflowLoadFinanceTransfers();
   await inkflowLoadCardsAndInvoices();
   return studio;
