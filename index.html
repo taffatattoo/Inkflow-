@@ -728,29 +728,17 @@ body.inkflow-recovery-mode #content .brand{margin-bottom:18px}
 </style>
 
 <style id="inkflow-splash-styles">
-#inkflowSplash{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#171717;color:#f7f7f7;opacity:1;visibility:visible;transition:opacity .35s ease,visibility .35s ease}
+#inkflowSplash{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#171717;opacity:1;visibility:visible;transition:opacity .22s ease,visibility .22s ease}
 #inkflowSplash.inkflow-splash-hide{opacity:0;visibility:hidden;pointer-events:none}
-#inkflowSplash .splash-inner{display:flex;flex-direction:column;align-items:center;gap:15px;transform:translateY(0);animation:inkflowSplashFloat 1.8s ease-in-out infinite}
-#inkflowSplash .splash-mark{width:66px;height:66px;border:1px solid rgba(255,255,255,.18);border-radius:21px;display:grid;place-items:center;font-size:38px;color:#d4d4d4;background:linear-gradient(145deg,#292929,#202020);box-shadow:0 12px 38px rgba(0,0,0,.28);animation:inkflowSplashGlow 1.8s ease-in-out infinite}
-#inkflowSplash .splash-name{font:600 24px/1.1 system-ui,-apple-system,sans-serif;letter-spacing:2.8px}
-#inkflowSplash .splash-caption{font:400 11px/1.4 system-ui,-apple-system,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#929292}
-#inkflowSplash .splash-track{width:92px;height:2px;border-radius:4px;background:#393939;overflow:hidden;margin-top:7px}
-#inkflowSplash .splash-track:after{content:"";display:block;width:38%;height:100%;background:#d1d1d1;border-radius:4px;animation:inkflowSplashProgress 1.15s ease-in-out infinite}
-@keyframes inkflowSplashFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
-@keyframes inkflowSplashGlow{0%,100%{box-shadow:0 10px 30px rgba(0,0,0,.22);transform:scale(1)}50%{box-shadow:0 12px 42px rgba(220,220,220,.12);transform:scale(1.035)}}
-@keyframes inkflowSplashProgress{0%{transform:translateX(-110%)}100%{transform:translateX(270%)}}
-@media(prefers-reduced-motion:reduce){#inkflowSplash .splash-inner,#inkflowSplash .splash-mark,#inkflowSplash .splash-track:after{animation:none!important}}
+#inkflowSplash .splash-mark{width:76px;height:76px;display:grid;place-items:center;font:500 58px/1 system-ui,-apple-system,sans-serif;color:#e5e5e5;animation:inkflowLogoPulse 1.25s ease-in-out infinite;will-change:transform,opacity}
+@keyframes inkflowLogoPulse{0%,100%{transform:scale(.94) rotate(-5deg);opacity:.72}50%{transform:scale(1.06) rotate(5deg);opacity:1}}
+@media(prefers-reduced-motion:reduce){#inkflowSplash .splash-mark{animation:none!important}}
 </style>
 
 </head>
 <body>
-<div id="inkflowSplash" role="status" aria-label="Carregando InkFlow">
-  <div class="splash-inner">
-    <div class="splash-mark" aria-hidden="true">✳</div>
-    <div class="splash-name">inkflow</div>
-    <div class="splash-caption">Studio management</div>
-    <div class="splash-track" aria-hidden="true"></div>
-  </div>
+<div id="inkflowSplash" aria-hidden="true">
+  <div class="splash-mark">✳</div>
 </div>
 
 <div class="app">
@@ -1961,7 +1949,7 @@ function inkflowClearWorkspaceCache(){
 }
 
 let inkflowWorkspaceInitPromise=null;
-async function inkflowInitializeWorkspace(){
+async function inkflowInitializeWorkspace(onCoreReady){
  if(!inkflowSupabase)throw new Error('Cliente Supabase não foi inicializado. Confira a URL e a chave pública configuradas no aplicativo.');
  // Confirma a sessão diretamente no Supabase; não depende apenas de uma variável global antiga.
  const {data:authData,error:authError}=await inkflowSupabase.auth.getUser();
@@ -2019,6 +2007,9 @@ async function inkflowInitializeWorkspace(){
   ]);
   clients.splice(0,clients.length,...clientRows.map(inkflowClientFromDb));
   await inkflowLoadAppointments();
+  // Exibe o painel assim que os dados essenciais da agenda estiverem prontos.
+  // O carregamento financeiro continua sem bloquear a primeira apresentação.
+  if(typeof onCoreReady==='function')onCoreReady();
   // Estes módulos dependem da agenda/clientes/tatuadores, mas são independentes
   // entre si nesta etapa. O financeiro dependente de contas/categorias vem depois.
   await Promise.all([
@@ -2270,19 +2261,19 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='inkflowAuthForm')
 document.addEventListener('submit',async e=>{if(e.target.id!=='inkflowPasswordRecoveryForm')return;e.preventDefault();const password=$('#inkflowNewPassword')?.value||'',confirm=$('#inkflowConfirmPassword')?.value||'',status=$('#inkflowRecoveryStatus');if(password.length<8){if(status)status.textContent='A senha precisa ter pelo menos 8 caracteres.';return;}if(password!==confirm){if(status)status.textContent='As senhas não conferem.';return;}if(status)status.textContent='Salvando…';try{const {data,error}=await inkflowSupabase.auth.updateUser({password});if(error)throw error;if(status)status.textContent='Senha atualizada. Entrando no InkFlow…';if(data.user){window.__inkflowUser=data.user;window.__inkflowRecoveryActive=false;document.body.classList.remove('inkflow-recovery-mode');try{await inkflowInitializeWorkspace();state.page='dashboard';render();toast('Senha atualizada com sucesso.');}catch(workspaceError){state.page='login';render();const msg=$('#inkflowAuthStatus');if(msg)msg.textContent='Senha atualizada, mas houve um erro ao carregar o estúdio: '+(workspaceError.message||'erro desconhecido');}}}catch(err){if(status)status.textContent=err.message||'Não foi possível atualizar a senha.';}});
 inkflowSupabase?.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){window.__inkflowRecoveryActive=true;window.__inkflowUser=session?.user||null;state.page='recover-password';document.body.classList.add('inkflow-recovery-mode');render();}});
 if(/type=recovery/i.test(location.hash+' '+location.search)||new URLSearchParams(location.search).has('code')){window.__inkflowRecoveryActive=true;state.page='recover-password';document.body.classList.add('inkflow-recovery-mode');}
-async function inkflowRestoreSession(){if(!inkflowSupabase)return;try{const {data,error}=await inkflowSupabase.auth.getSession();if(error)throw error;if(data.session){window.__inkflowUser=data.session.user;if(window.__inkflowRecoveryActive||state.page==='recover-password'){state.page='recover-password';render();return;}await inkflowInitializeWorkspace();state.page='dashboard';}else if(window.__inkflowRecoveryActive||state.page==='recover-password'){window.__inkflowUser=null;state.page='recover-password';}else{window.__inkflowUser=null;inkflowClearWorkspaceCache();state.page='login';}render();}catch(err){console.error('InkFlow auth/workspace:',err);if(window.__inkflowRecoveryActive||state.page==='recover-password'||/type=recovery/i.test(location.hash+' '+location.search)||new URLSearchParams(location.search).has('code')){window.__inkflowUser=null;inkflowClearWorkspaceCache();window.__inkflowRecoveryActive=true;state.page='recover-password';document.body.classList.add('inkflow-recovery-mode');render();const recoveryStatus=$('#inkflowRecoveryStatus');if(recoveryStatus)recoveryStatus.textContent='O link foi reconhecido, mas a sessão de recuperação ainda não foi validada. Reabra o link mais recente do e-mail. Se persistir, solicite outro link.';}else{const {data:sessionData}=await inkflowSupabase.auth.getSession();if(sessionData?.session){window.__inkflowUser=sessionData.session.user;state.page='dashboard';render();toast('Login válido. O espaço do estúdio precisa de atenção: '+(err.message||'erro desconhecido'));}else{window.__inkflowUser=null;inkflowClearWorkspaceCache();state.page='login';render();}}}}
-(()=>{
+async function inkflowRestoreSession(onCoreReady){if(!inkflowSupabase)return;try{const {data,error}=await inkflowSupabase.auth.getSession();if(error)throw error;if(data.session){window.__inkflowUser=data.session.user;if(window.__inkflowRecoveryActive||state.page==='recover-password'){state.page='recover-password';render();return;}await inkflowInitializeWorkspace(()=>{
  const splash=document.getElementById('inkflowSplash');
  const startedAt=Date.now();
  let splashFinished=false;
  const hideSplash=()=>{
    if(splashFinished)return;
    splashFinished=true;
-   const remaining=Math.max(0,650-(Date.now()-startedAt));
-   setTimeout(()=>{splash?.classList.add('inkflow-splash-hide');setTimeout(()=>splash?.remove(),450);},remaining);
+   const remaining=Math.max(0,220-(Date.now()-startedAt));
+   setTimeout(()=>{splash?.classList.add('inkflow-splash-hide');setTimeout(()=>splash?.remove(),260);},remaining);
  };
- const safetyTimer=setTimeout(hideSplash,8000);
- Promise.resolve(inkflowRestoreSession()).catch(err=>console.error('InkFlow splash startup:',err)).finally(()=>{
+ window.__inkflowHideSplash=hideSplash;
+ const safetyTimer=setTimeout(hideSplash,10000);
+ Promise.resolve(inkflowRestoreSession(hideSplash)).catch(err=>console.error('InkFlow splash startup:',err)).finally(()=>{
    clearTimeout(safetyTimer);
    hideSplash();
  });
