@@ -1522,7 +1522,7 @@ else if(a==='cal-prev'){let step=state.calendarView==='month'?new Date(state.cal
 else if(a==='cal-next'){let step=state.calendarView==='month'?new Date(state.calendarDate.getFullYear(),state.calendarDate.getMonth()+1,1):new Date(state.calendarDate);if(state.calendarView==='week')step.setDate(step.getDate()+7);else if(state.calendarView==='day')step.setDate(step.getDate()+1);state.calendarDate=step;render()}
 else if(a==='cal-today'){state.calendarDate=new Date();state.calendarDate.setHours(12,0,0,0);state.selectedAgendaDate=inkflowLocalDateISO();render()}
 else if(['view-day','view-week','view-month'].includes(a)){state.calendarView=a.slice(5);render()}
-else if(a==='view-client'){let c=clients.find(c=>c.id===id);if(!c)return;openClientProfile(c)}
+else if(a==='view-client'){const clientId=String(b.dataset.id??'');let c=clients.find(c=>String(c.id)===clientId);if(!c)return;openClientProfile(c)}
 else if(a==='complete-session'){let ap=appointments.find(x=>x.id===id);if(!ap||ap.isEvent)return;if(!confirm('Confirmar que esta sessão foi realizada?'))return;ap.status='Concluída';closeModal(true);render();toast('Sessão marcada como concluída. O histórico do cliente foi atualizado.');}
 else if(a==='client-anamnesis'){let c=clients.find(c=>String(c.id)===String(b.dataset.id));if(c)openClientAnamneses(c)}
 else if(a==='new-anamnesis'){let c=clients.find(c=>c.id===id),ap=appointments.find(x=>x.id===Number(b.dataset.appointment));if(c)openAnamnesisForm(c,ap)}
