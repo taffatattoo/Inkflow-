@@ -1,4 +1,4 @@
-const CACHE_NAME = "inkflow-v2-2.245";
+const CACHE_NAME = "inkflow-v2-2.246";
 const CORE = ["./", "./index.html", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 self.addEventListener("install", event => { event.waitUntil((async () => { const cache = await caches.open(CACHE_NAME); await cache.addAll(CORE); await self.skipWaiting(); })()); });
 self.addEventListener("activate", event => { event.waitUntil((async () => { const keys = await caches.keys(); await Promise.all(keys.filter(key => key.startsWith("inkflow-") && key !== CACHE_NAME).map(key => caches.delete(key))); await self.clients.claim(); })()); });
