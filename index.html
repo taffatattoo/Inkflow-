@@ -728,17 +728,19 @@ body.inkflow-recovery-mode #content .brand{margin-bottom:18px}
 </style>
 
 <style id="inkflow-splash-styles">
-#inkflowSplash{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#171717;opacity:1;visibility:visible;transition:opacity .22s ease,visibility .22s ease}
+#inkflowSplash{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:var(--bg,#f5f5f3);opacity:1;visibility:visible;transition:opacity .18s ease,visibility .18s ease}
 #inkflowSplash.inkflow-splash-hide{opacity:0;visibility:hidden;pointer-events:none}
-#inkflowSplash .splash-mark{width:76px;height:76px;display:grid;place-items:center;font:500 58px/1 system-ui,-apple-system,sans-serif;color:#e5e5e5;animation:inkflowLogoPulse 1.25s ease-in-out infinite;will-change:transform,opacity}
-@keyframes inkflowLogoPulse{0%,100%{transform:scale(.94) rotate(-5deg);opacity:.72}50%{transform:scale(1.06) rotate(5deg);opacity:1}}
+#inkflowSplash .splash-mark{width:76px;height:76px;object-fit:contain;animation:inkflowLogoIntro 1s ease-out both;will-change:transform,opacity}
+@keyframes inkflowLogoIntro{0%{transform:scale(.82);opacity:.35}65%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}
 @media(prefers-reduced-motion:reduce){#inkflowSplash .splash-mark{animation:none!important}}
 </style>
 
 </head>
 <body>
-<div id="inkflowSplash" aria-hidden="true">
-  <div class="splash-mark">✳</div>
+<div id="inkflowSplash" aria-hidden="true"><img class="splash-mark" src="./icons/icon-512.png" alt=""></div>
+    <div class="splash-caption">Studio management</div>
+    <div class="splash-track" aria-hidden="true"></div>
+  </div>
 </div>
 
 <div class="app">
@@ -2007,8 +2009,7 @@ async function inkflowInitializeWorkspace(onCoreReady){
   ]);
   clients.splice(0,clients.length,...clientRows.map(inkflowClientFromDb));
   await inkflowLoadAppointments();
-  // Exibe o painel assim que os dados essenciais da agenda estiverem prontos.
-  // O carregamento financeiro continua sem bloquear a primeira apresentação.
+  // O painel pode aparecer assim que clientes, tatuadores e agenda estiverem prontos.
   if(typeof onCoreReady==='function')onCoreReady();
   // Estes módulos dependem da agenda/clientes/tatuadores, mas são independentes
   // entre si nesta etapa. O financeiro dependente de contas/categorias vem depois.
@@ -2261,21 +2262,52 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='inkflowAuthForm')
 document.addEventListener('submit',async e=>{if(e.target.id!=='inkflowPasswordRecoveryForm')return;e.preventDefault();const password=$('#inkflowNewPassword')?.value||'',confirm=$('#inkflowConfirmPassword')?.value||'',status=$('#inkflowRecoveryStatus');if(password.length<8){if(status)status.textContent='A senha precisa ter pelo menos 8 caracteres.';return;}if(password!==confirm){if(status)status.textContent='As senhas não conferem.';return;}if(status)status.textContent='Salvando…';try{const {data,error}=await inkflowSupabase.auth.updateUser({password});if(error)throw error;if(status)status.textContent='Senha atualizada. Entrando no InkFlow…';if(data.user){window.__inkflowUser=data.user;window.__inkflowRecoveryActive=false;document.body.classList.remove('inkflow-recovery-mode');try{await inkflowInitializeWorkspace();state.page='dashboard';render();toast('Senha atualizada com sucesso.');}catch(workspaceError){state.page='login';render();const msg=$('#inkflowAuthStatus');if(msg)msg.textContent='Senha atualizada, mas houve um erro ao carregar o estúdio: '+(workspaceError.message||'erro desconhecido');}}}catch(err){if(status)status.textContent=err.message||'Não foi possível atualizar a senha.';}});
 inkflowSupabase?.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){window.__inkflowRecoveryActive=true;window.__inkflowUser=session?.user||null;state.page='recover-password';document.body.classList.add('inkflow-recovery-mode');render();}});
 if(/type=recovery/i.test(location.hash+' '+location.search)||new URLSearchParams(location.search).has('code')){window.__inkflowRecoveryActive=true;state.page='recover-password';document.body.classList.add('inkflow-recovery-mode');}
-async function inkflowRestoreSession(onCoreReady){if(!inkflowSupabase)return;try{const {data,error}=await inkflowSupabase.auth.getSession();if(error)throw error;if(data.session){window.__inkflowUser=data.session.user;if(window.__inkflowRecoveryActive||state.page==='recover-password'){state.page='recover-password';render();return;}await inkflowInitializeWorkspace(()=>{
+async function inkflowRestoreSession(onCoreReady){
+ if(!inkflowSupabase)return;
+ try{
+  const {data,error}=await inkflowSupabase.auth.getSession();
+  if(error)throw error;
+  if(data.session){
+   window.__inkflowUser=data.session.user;
+   if(window.__inkflowRecoveryActive||state.page==='recover-password'){
+    state.page='recover-password';render();return;
+   }
+   // Mostra a estrutura do painel imediatamente; os dados chegam em seguida.
+   state.page='dashboard';render();
+   try{
+    await inkflowInitializeWorkspace(()=>{state.page='dashboard';render();if(typeof onCoreReady==='function')onCoreReady();});
+    state.page='dashboard';render();
+   }catch(workspaceError){
+    console.error('InkFlow workspace initialization:',workspaceError);
+    state.page='dashboard';render();
+    toast('Não foi possível concluir a sincronização do estúdio: '+(workspaceError.message||'erro desconhecido'));
+   }
+  }else if(window.__inkflowRecoveryActive||state.page==='recover-password'){
+   window.__inkflowUser=null;state.page='recover-password';render();
+  }else{
+   window.__inkflowUser=null;inkflowClearWorkspaceCache();state.page='login';render();
+  }
+ }catch(err){
+  console.error('InkFlow auth/workspace:',err);
+  if(window.__inkflowRecoveryActive||state.page==='recover-password'||/type=recovery/i.test(location.hash+' '+location.search)||new URLSearchParams(location.search).has('code')){
+   window.__inkflowUser=null;inkflowClearWorkspaceCache();window.__inkflowRecoveryActive=true;state.page='recover-password';document.body.classList.add('inkflow-recovery-mode');render();
+   const recoveryStatus=$('#inkflowRecoveryStatus');if(recoveryStatus)recoveryStatus.textContent='O link foi reconhecido, mas a sessão de recuperação ainda não foi validada. Reabra o link mais recente do e-mail. Se persistir, solicite outro link.';
+  }else{
+   const {data:sessionData}=await inkflowSupabase.auth.getSession().catch(()=>({data:{session:null}}));
+   if(sessionData?.session){window.__inkflowUser=sessionData.session.user;state.page='dashboard';render();toast('Login válido. O espaço do estúdio precisa de atenção: '+(err.message||'erro desconhecido'));}
+   else{window.__inkflowUser=null;inkflowClearWorkspaceCache();state.page='login';render();}
+  }
+ }
+}
+(()=>{
  const splash=document.getElementById('inkflowSplash');
- const startedAt=Date.now();
  let splashFinished=false;
- const hideSplash=()=>{
-   if(splashFinished)return;
-   splashFinished=true;
-   const remaining=Math.max(0,220-(Date.now()-startedAt));
-   setTimeout(()=>{splash?.classList.add('inkflow-splash-hide');setTimeout(()=>splash?.remove(),260);},remaining);
- };
+ const hideSplash=()=>{if(splashFinished)return;splashFinished=true;splash?.classList.add('inkflow-splash-hide');setTimeout(()=>splash?.remove(),220);};
+ // A animação dura aproximadamente um segundo e nunca espera o financeiro terminar.
+ const animationTimer=setTimeout(hideSplash,1000);
  window.__inkflowHideSplash=hideSplash;
- const safetyTimer=setTimeout(hideSplash,10000);
  Promise.resolve(inkflowRestoreSession(hideSplash)).catch(err=>console.error('InkFlow splash startup:',err)).finally(()=>{
-   clearTimeout(safetyTimer);
-   hideSplash();
+  clearTimeout(animationTimer);hideSplash();
  });
 })();
 // Reforça o topo depois que o Safari concluir a restauração automática da página.
