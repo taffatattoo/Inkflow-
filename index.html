@@ -607,6 +607,17 @@ body.modal-open{overflow:hidden!important;overscroll-behavior:none}
 
 .credit-card-panel{min-width:0;overflow:hidden}.credit-card-heading{min-width:0;flex:1}.credit-card-actions{display:flex;flex-wrap:wrap;gap:9px;min-width:0}.credit-card-actions .btn{white-space:normal}
 @media(max-width:700px){.credit-card-panel{padding:16px}.credit-card-panel-head{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:stretch}.credit-card-heading{width:100%;min-width:0}.credit-card-heading .panel-title{font-size:17px;line-height:1.3}.credit-card-heading .panel-sub{font-size:12px;line-height:1.45;max-width:100%;white-space:normal}.credit-card-actions{display:grid;grid-template-columns:minmax(0,1fr);width:100%;gap:8px}.credit-card-actions .btn{width:100%;min-width:0;min-height:46px;padding:10px 12px;justify-content:center;font-size:13px;line-height:1.25;white-space:normal}.credit-card-panel .due-row{min-width:0;gap:10px}.credit-card-panel .due-row>div:first-child{min-width:0;flex:1}.credit-card-panel .due-right{flex:0 0 auto;max-width:42%;white-space:nowrap}}
+
+/* v2.242 — a tela de autenticação não exibe navegação nem controles do aplicativo */
+body.inkflow-auth-locked .sidebar,
+body.inkflow-auth-locked .topbar,
+body.inkflow-auth-locked .mobile-nav,
+body.inkflow-auth-locked #mobileMenu{display:none!important}
+body.inkflow-auth-locked .main{margin-left:0!important;padding-bottom:0!important;min-height:100dvh}
+body.inkflow-auth-locked .content{min-height:100dvh;padding:clamp(24px,7vh,72px) 16px 40px;display:flex;align-items:flex-start;justify-content:center}
+body.inkflow-auth-locked #content{width:100%;max-width:460px}
+body.inkflow-auth-locked #modalRoot{display:none!important}
+
 </style>
 <style id="hiddenAccountsModalStyles">.hidden-account-list{display:grid;gap:8px;max-height:48vh;overflow:auto;margin:14px 0}.hidden-account-option{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border,#e7e7e3);border-radius:12px;cursor:pointer}.hidden-account-option input{width:18px;height:18px;accent-color:#29451f;flex:0 0 auto}.hidden-account-option span{display:grid;gap:3px}.hidden-account-option small{color:#81827d;font-size:12px}</style>
 <style>
@@ -732,7 +743,7 @@ body.modal-open{overflow:hidden!important;overscroll-behavior:none}
 <div id="modalRoot"></div><div id="toastRoot"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-// InkFlow 2.241 — auditoria de consistência da interface, metadados PWA e segurança de dados. Base limpa: sem dados fictícios.
+// InkFlow 2.242 — bloqueio integral de navegação sem autenticação. Base limpa: sem dados fictícios.
 const INKFLOW_SUPABASE_URL='https://jztfuhlgwiphqpavlfku.supabase.co';
 const INKFLOW_SUPABASE_KEY='sb_publishable_hQhifGd5O92RRZhNlEhA7g_N8eN0k4O';
 const inkflowSupabase=window.supabase?.createClient(INKFLOW_SUPABASE_URL,INKFLOW_SUPABASE_KEY);
@@ -1303,9 +1314,9 @@ function updatePendingMessageIndicator(){
  button.setAttribute('aria-label',hasPending?'Mensagens: há notificações pendentes':'Abrir mensagens');
  button.setAttribute('aria-live','polite');
 }
-function render(){const financeNavScroll=state.page==='financeiro'?($('#content .finance-nav')?.scrollLeft||0):null;let p=state.page;if(state.lastRenderedPage==='clientes'&&p!=='clientes')state.clientSearch='';state.lastRenderedPage=p;$('#crumb').textContent=navNames[p]||'Mais';$('#topTitle').textContent=navNames[p]||'Mais';$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p||false));let html={dashboard:renderDashboard,agenda:renderAgenda,clientes:renderClients,mensagens:()=>renderMessages(true),financeiro:renderFinance,anamnese:renderAnamnesis,planos:renderPlans,configuracoes:renderSettings,login:renderLogin}[p]?.()||renderDashboard();$('#content').innerHTML=maskSensitiveValues(html);try{const studioCfg=settingsRead('studio',defaultStudioSettings),profileCfg=settingsRead('profile',defaultProfileSettings);const studioLabel=$('.studio-mini b');if(studioLabel&&studioCfg.name)studioLabel.textContent=studioCfg.name;const userName=$('.user-top b');if(userName&&profileCfg.name)userName.textContent=profileCfg.name;const userRole=$('.user-top small');if(userRole&&profileCfg.role)userRole.textContent=profileCfg.role;}catch(e){}bindLocalInputs();if(p==='financeiro'&&financeNavScroll!==null){const nav=$('#content .finance-nav');if(nav){nav.style.scrollBehavior='auto';nav.scrollLeft=financeNavScroll;requestAnimationFrame(()=>{nav.scrollLeft=financeNavScroll;nav.style.scrollBehavior='smooth'})}}if(p==='agenda'&&state.calendarView==='day'){const strip=$('#agendaDateStrip'),chip=strip?.querySelector('[data-current-selected="true"]');if(strip&&chip)requestAnimationFrame(()=>{const left=strip.scrollLeft+chip.getBoundingClientRect().left-strip.getBoundingClientRect().left+chip.offsetWidth/2-strip.clientWidth/2;strip.scrollTo({left,behavior:state.agendaCenterBehavior==='smooth'?'smooth':'auto'});state.agendaCenterBehavior='auto'})}if(p==='dashboard'||p==='agenda')window.scrollTo({top:0,left:0,behavior:'instant'});updatePendingMessageIndicator();}
+function render(){const authenticated=!!window.__inkflowUser;if(!authenticated&&state.page!=='login')state.page='login';if(authenticated&&state.page==='login')state.page='dashboard';document.body.classList.toggle('inkflow-auth-locked',!authenticated);const financeNavScroll=state.page==='financeiro'?($('#content .finance-nav')?.scrollLeft||0):null;let p=state.page;if(state.lastRenderedPage==='clientes'&&p!=='clientes')state.clientSearch='';state.lastRenderedPage=p;$('#crumb').textContent=navNames[p]||'Mais';$('#topTitle').textContent=navNames[p]||'Mais';$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p||false));let html={dashboard:renderDashboard,agenda:renderAgenda,clientes:renderClients,mensagens:()=>renderMessages(true),financeiro:renderFinance,anamnese:renderAnamnesis,planos:renderPlans,configuracoes:renderSettings,login:renderLogin}[p]?.()||renderDashboard();$('#content').innerHTML=maskSensitiveValues(html);try{const studioCfg=settingsRead('studio',defaultStudioSettings),profileCfg=settingsRead('profile',defaultProfileSettings);const studioLabel=$('.studio-mini b');if(studioLabel&&studioCfg.name)studioLabel.textContent=studioCfg.name;const userName=$('.user-top b');if(userName&&profileCfg.name)userName.textContent=profileCfg.name;const userRole=$('.user-top small');if(userRole&&profileCfg.role)userRole.textContent=profileCfg.role;}catch(e){}bindLocalInputs();if(p==='financeiro'&&financeNavScroll!==null){const nav=$('#content .finance-nav');if(nav){nav.style.scrollBehavior='auto';nav.scrollLeft=financeNavScroll;requestAnimationFrame(()=>{nav.scrollLeft=financeNavScroll;nav.style.scrollBehavior='smooth'})}}if(p==='agenda'&&state.calendarView==='day'){const strip=$('#agendaDateStrip'),chip=strip?.querySelector('[data-current-selected="true"]');if(strip&&chip)requestAnimationFrame(()=>{const left=strip.scrollLeft+chip.getBoundingClientRect().left-strip.getBoundingClientRect().left+chip.offsetWidth/2-strip.clientWidth/2;strip.scrollTo({left,behavior:state.agendaCenterBehavior==='smooth'?'smooth':'auto'});state.agendaCenterBehavior='auto'})}if(p==='dashboard'||p==='agenda')window.scrollTo({top:0,left:0,behavior:'instant'});updatePendingMessageIndicator();}
 function toast(msg){$('#toastRoot').innerHTML=`<div class="toast">${msg}</div>`;setTimeout(()=>$('#toastRoot').innerHTML='',2800)}
-function go(p){if(p==='mais'){showMore();return}if(p==='sessoes'){state.clientSearch='';state.page='clientes';state.clientTab='sessoes';}else if(p==='mensagens'){state.page='mensagens';}else if(p==='tatuadores'){state.page='financeiro';state.financeView='tatuadores';}else{state.page=p;if(p==='clientes')state.clientTab='clientes';}render();window.scrollTo({top:0,behavior:'smooth'})}
+function go(p){if(!window.__inkflowUser){state.page='login';render();return}if(p==='mais'){showMore();return}if(p==='sessoes'){state.clientSearch='';state.page='clientes';state.clientTab='sessoes';}else if(p==='mensagens'){state.page='mensagens';}else if(p==='tatuadores'){state.page='financeiro';state.financeView='tatuadores';}else{state.page=p;if(p==='clientes')state.clientTab='clientes';}render();window.scrollTo({top:0,behavior:'smooth'})}
 function showMore(){showModal('Mais opções',`<div class="nav" style="gap:5px">${[['planos','Planos e assinatura'],['configuracoes','Configurações']].map(([p,t])=>`<button class="btn" style="justify-content:flex-start" data-page="${p}">${t} →</button>`).join('')}</div>`)}
 function formSnapshot(form){return JSON.stringify([...new FormData(form).entries()])}
 function showModal(title,body){$('#modalRoot').innerHTML=`<div id="modalShade" class="modal-shade" style="position:fixed;inset:0;background:#17181766;z-index:40;display:grid;place-items:center;padding:14px"><div class="modal-card" style="background:#fff;border-radius:17px;width:min(560px,100%);max-height:90vh;overflow:auto;padding:22px;box-shadow:0 20px 60px #0003"><div class="panel-head"><div class="panel-title">${title}</div><button class="icon-btn" data-action="close-modal">×</button></div>${body}</div></div>`;document.body.classList.add('modal-open');const appointment=$('#appointmentForm');if(appointment){const kind=appointment.querySelector('#appointmentKind')?.value||'tattoo';appointment.querySelector('#tattooFields')?.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=kind==='event');appointment.querySelector('#eventFields')?.querySelectorAll('input,select,textarea').forEach(el=>el.disabled=kind!=='event');}const editForm=$('#clientForm');if(editForm&&editForm.dataset.clientId)editForm.dataset.original=formSnapshot(editForm);if(editForm)validateClientCPF(editForm);if(appointment){appointment.dataset.trackChanges='true';appointment.dataset.original=formSnapshot(appointment);}$('#modalShade').addEventListener('click',e=>{if(e.target.id==='modalShade')closeModal()})}
@@ -2137,6 +2148,17 @@ async function inkflowSaveClient(form,existing){
  if(existing){const idx=clients.findIndex(x=>String(x.id)===String(existing.id));if(idx>=0)clients.splice(idx,1,saved);}else clients.unshift(saved);
  return saved;
 }
+// v2.242 — guarda central de navegação: sem sessão, somente login/cadastro/recuperação ficam acessíveis.
+document.addEventListener('click',function(event){
+  if(window.__inkflowUser)return;
+  const target=event.target instanceof Element?event.target:null;
+  if(!target)return;
+  const authControl=target.closest('#inkflowAuthForm, [data-auth-mode], [data-action=\"recover\"]');
+  if(authControl)return;
+  const protectedControl=target.closest('[data-page], [data-action], #mobileMenu, #notifyBtn, .user-top, .sidebar, .mobile-nav');
+  if(protectedControl){event.preventDefault();event.stopImmediatePropagation();state.page='login';render();}
+},true);
+
 // Autenticação Supabase: cadastro/login e recuperação de senha.
 let inkflowAuthMode='signin';
 document.addEventListener('click',e=>{const b=e.target.closest('[data-auth-mode]');if(b){inkflowAuthMode=b.dataset.authMode;}});
