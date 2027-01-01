@@ -762,7 +762,7 @@ body.inkflow-recovery-mode #content .brand{margin-bottom:18px}
 <div id="modalRoot"></div><div id="toastRoot"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-// InkFlow 2.251 — Supabase como fonte oficial dos dados operacionais; sem persistência local paralela.
+// InkFlow 2.253 — correção da resolução de sessão e vínculo do estúdio no Supabase.
 const INKFLOW_SUPABASE_URL='https://jztfuhlgwiphqpavlfku.supabase.co';
 const INKFLOW_SUPABASE_KEY='sb_publishable_hQhifGd5O92RRZhNlEhA7g_N8eN0k4O';
 const inkflowSupabase=window.supabase?.createClient(INKFLOW_SUPABASE_URL,INKFLOW_SUPABASE_KEY);
@@ -1063,7 +1063,7 @@ function settingsWrite(key,value){try{localStorage.setItem('inkflowSettings:'+ke
 function inkflowPickColumn(row,candidates){return candidates.find(k=>Object.prototype.hasOwnProperty.call(row||{},k))||null;}
 function inkflowMapStudioSettings(row){const get=(keys,fallback='')=>{const k=inkflowPickColumn(row,keys);return k?row[k]??fallback:fallback;};return {name:get(['name'],'Meu estúdio'),cnpj:get(['cnpj','tax_id','document_number']),email:get(['email','contact_email']),phone:get(['phone','contact_phone']),timezone:get(['timezone','time_zone'],'America/Sao_Paulo'),currency:get(['currency','primary_currency'],'BRL'),address:get(['address','street_address'])};}
 async function inkflowLoadSettingsFromCloud(){if(!inkflowSupabase||!inkflowStudioId)throw new Error('Estúdio não identificado para carregar as configurações.');const {data:studio,error}=await inkflowSupabase.from('studios').select('*').eq('id',inkflowStudioId).single();if(error)throw error;window.__inkflowStudio=studio;const studioCfg=inkflowMapStudioSettings(studio);settingsWrite('studio',studioCfg);let profileCfg={...defaultProfileSettings,email:window.__inkflowUser?.email||''};const {data:profile,error:profileError}=await inkflowSupabase.from('profiles').select('*').eq('id',window.__inkflowUser.id).maybeSingle();if(profileError)throw profileError;if(profile){const get=(keys,fallback='')=>{const k=inkflowPickColumn(profile,keys);return k?profile[k]??fallback:fallback;};profileCfg={name:get(['full_name','name','display_name']),email:get(['email'],window.__inkflowUser?.email||''),phone:get(['phone','telephone']),role:get(['role'],'Administrador')};settingsWrite('profile',profileCfg);}return {studio,profile};}
-async function inkflowSaveSettingsToCloud(kind,value){if(!inkflowSupabase||!inkflowStudioId||!window.__inkflowUser)throw new Error('Sua conta ou estúdio não está conectado ao Supabase.');if(kind==='studio'){const {data:row,error:readError}=await inkflowSupabase.from('studios').select('*').eq('id',inkflowStudioId).single();if(readError)throw readError;const candidates={name:['name'],cnpj:['cnpj','tax_id','document_number'],email:['email','contact_email'],phone:['phone','contact_phone'],timezone:['timezone','time_zone'],currency:['currency','primary_currency'],address:['address','street_address']};const payload={};for(const [field,keys] of Object.entries(candidates)){const col=inkflowPickColumn(row,keys);if(col)payload[col]=value[field]??null;}if(!Object.keys(payload).length)throw new Error('Não encontrei colunas compatíveis para salvar as configurações na tabela studios.');const {data,error}=await inkflowSupabase.from('studios').update(payload).eq('id',inkflowStudioId).select('*').single();if(error)throw error;window.__inkflowStudio=data;settingsWrite('studio',inkflowMapStudioSettings(data));return;}
+async function inkflowSaveSettingsToCloud(kind,value){if(!inkflowSupabase)throw new Error('O cliente Supabase não foi inicializado.');if(!window.__inkflowUser?.id)throw new Error('A sessão do usuário não está autenticada no Supabase.');if(!inkflowStudioId)throw new Error('A sessão está autenticada, mas o estúdio ativo não foi carregado. Recarregue o aplicativo; se persistir, consulte o diagnóstico de inicialização.');if(kind==='studio'){const {data:row,error:readError}=await inkflowSupabase.from('studios').select('*').eq('id',inkflowStudioId).single();if(readError)throw readError;const candidates={name:['name'],cnpj:['cnpj','tax_id','document_number'],email:['email','contact_email'],phone:['phone','contact_phone'],timezone:['timezone','time_zone'],currency:['currency','primary_currency'],address:['address','street_address']};const payload={};for(const [field,keys] of Object.entries(candidates)){const col=inkflowPickColumn(row,keys);if(col)payload[col]=value[field]??null;}if(!Object.keys(payload).length)throw new Error('Não encontrei colunas compatíveis para salvar as configurações na tabela studios.');const {data,error}=await inkflowSupabase.from('studios').update(payload).eq('id',inkflowStudioId).select('*').single();if(error)throw error;window.__inkflowStudio=data;settingsWrite('studio',inkflowMapStudioSettings(data));return;}
 if(kind==='profile'){const {data:row,error:readError}=await inkflowSupabase.from('profiles').select('*').eq('id',window.__inkflowUser.id).maybeSingle();if(readError)throw readError;if(!row)throw new Error('Seu perfil ainda não existe na tabela profiles. Não salvei localmente para evitar divergência.');const candidates={name:['full_name','name','display_name'],email:['email'],phone:['phone','telephone']};const payload={};for(const [field,keys] of Object.entries(candidates)){const col=inkflowPickColumn(row,keys);if(col)payload[col]=value[field]??null;}if(!Object.keys(payload).length)throw new Error('Não encontrei colunas compatíveis para salvar seu perfil.');const {data,error}=await inkflowSupabase.from('profiles').update(payload).eq('id',window.__inkflowUser.id).select('*').single();if(error)throw error;settingsWrite('profile',{...value,role:'Administrador'});return;}
 throw new Error('Tipo de configuração não suportado para salvamento remoto.');}
 
@@ -1936,41 +1936,52 @@ function inkflowClearWorkspaceCache(){
 
 let inkflowWorkspaceInitPromise=null;
 async function inkflowInitializeWorkspace(){
- if(!inkflowSupabase||!window.__inkflowUser)throw new Error('Entre na sua conta para carregar o estúdio.');
+ if(!inkflowSupabase)throw new Error('Cliente Supabase não foi inicializado. Confira a URL e a chave pública configuradas no aplicativo.');
+ // Confirma a sessão diretamente no Supabase; não depende apenas de uma variável global antiga.
+ const {data:authData,error:authError}=await inkflowSupabase.auth.getUser();
+ if(authError)throw new Error('Não foi possível validar a sessão do Supabase: '+(authError.message||'erro de autenticação'));
+ const user=authData?.user||window.__inkflowUser;
+ if(!user?.id)throw new Error('Não existe usuário autenticado nesta sessão. Saia e entre novamente.');
+ window.__inkflowUser=user;
  // Evita duas inicializações simultâneas criarem/selecionarem contextos diferentes.
  if(inkflowWorkspaceInitPromise)return inkflowWorkspaceInitPromise;
- const user=window.__inkflowUser,uid=user.id;
+ const uid=user.id;
  inkflowWorkspaceInitPromise=(async()=>{
   // O vínculo é pelo UUID imutável do usuário autenticado; o e-mail é apenas a credencial de acesso.
   // Assim, o usuário pode começar com um estúdio padrão sem preencher o perfil do estúdio.
   inkflowClearWorkspaceCache();
-  const {data:members,error:memberError}=await inkflowSupabase.from('studio_members').select('studio_id,role,status,created_at').eq('user_id',uid).eq('status','Ativo').order('created_at',{ascending:true}).limit(2);
-  if(memberError)throw new Error('Não foi possível consultar o vínculo da sua conta com o estúdio: '+(memberError.message||'erro de acesso'));
-  if((members||[]).length>1)throw new Error('Esta conta tem acesso a mais de um estúdio. É necessário escolher o estúdio antes de continuar.');
-  if(members?.length){inkflowStudioId=members[0].studio_id;}
+  // Não filtra o status no PostgREST: instalações antigas podem usar grafias diferentes.
+  // O vínculo é primeiro localizado pelo UUID; o status é normalizado no cliente.
+  const {data:allMembers,error:memberError}=await inkflowSupabase.from('studio_members').select('studio_id,role,status,created_at').eq('user_id',uid).order('created_at',{ascending:true});
+  if(memberError)throw new Error('Falha ao consultar studio_members para o usuário '+uid+': '+(memberError.message||memberError.details||'erro de acesso')+' (código '+(memberError.code||'sem código')+').');
+  const members=(allMembers||[]).filter(m=>['ativo','active'].includes(String(m.status||'').trim().toLowerCase()));
+  if(members.length>1)throw new Error('Esta conta tem acesso a mais de um estúdio ativo. É necessário escolher o estúdio antes de continuar.');
+  if(members.length){inkflowStudioId=members[0].studio_id;}
   else{
    // Cria automaticamente o espaço inicial. Não exige nome, CNPJ ou endereço nesta etapa.
    const {data:newId,error:createError}=await inkflowSupabase.rpc('create_studio',{p_name:'Meu estúdio'});
    if(createError){
     // Se outra aba/dispositivo concluiu a criação ao mesmo tempo, recupera o vínculo já criado.
-    const {data:retryMembers,error:retryError}=await inkflowSupabase.from('studio_members').select('studio_id,role,status,created_at').eq('user_id',uid).eq('status','Ativo').order('created_at',{ascending:true}).limit(2);
-    if(retryError||!retryMembers?.length)throw new Error('Não foi possível criar automaticamente o espaço do estúdio. '+(createError.message||'Verifique a função create_studio no Supabase.'));
-    if(retryMembers.length>1)throw new Error('Esta conta tem acesso a mais de um estúdio. É necessário escolher o estúdio antes de continuar.');
+    const {data:retryRows,error:retryError}=await inkflowSupabase.from('studio_members').select('studio_id,role,status,created_at').eq('user_id',uid).order('created_at',{ascending:true});
+    const retryMembers=(retryRows||[]).filter(m=>['ativo','active'].includes(String(m.status||'').trim().toLowerCase()));
+    if(retryError||!retryMembers.length)throw new Error('A RPC create_studio falhou ('+(createError.code||'sem código')+'): '+(createError.message||'erro desconhecido')+'. A consulta de recuperação '+(retryError?'também falhou: '+retryError.message:'não encontrou vínculo ativo')+'.');
+    if(retryMembers.length>1)throw new Error('Esta conta tem acesso a mais de um estúdio ativo. É necessário escolher o estúdio antes de continuar.');
     inkflowStudioId=retryMembers[0].studio_id;
    }else{
     // A RPC pode retornar UUID puro ou um objeto dependendo de como foi definida.
     inkflowStudioId=typeof newId==='string'?newId:(newId?.studio_id||newId?.id||newId?.create_studio||null);
     if(!inkflowStudioId){
-     const {data:createdMembers,error:verifyError}=await inkflowSupabase.from('studio_members').select('studio_id').eq('user_id',uid).eq('status','Ativo').order('created_at',{ascending:true}).limit(2);
-     if(verifyError||!createdMembers?.length)throw new Error('O Supabase executou a criação, mas não retornou o vínculo do estúdio.');
-     if(createdMembers.length>1)throw new Error('Esta conta tem acesso a mais de um estúdio. É necessário escolher o estúdio antes de continuar.');
+     const {data:createdRows,error:verifyError}=await inkflowSupabase.from('studio_members').select('studio_id,status').eq('user_id',uid).order('created_at',{ascending:true});
+     const createdMembers=(createdRows||[]).filter(m=>['ativo','active'].includes(String(m.status||'').trim().toLowerCase()));
+     if(verifyError||!createdMembers.length)throw new Error('A RPC create_studio retornou sucesso, mas não foi possível confirmar o vínculo em studio_members. '+(verifyError?.message||'Nenhum vínculo ativo foi encontrado.'));
+     if(createdMembers.length>1)throw new Error('Esta conta tem acesso a mais de um estúdio ativo. É necessário escolher o estúdio antes de continuar.');
      inkflowStudioId=createdMembers[0].studio_id;
     }
    }
   }
   if(!inkflowStudioId)throw new Error('O estúdio padrão não foi associado à sua conta.');
   const {data:studio,error:studioError}=await inkflowSupabase.from('studios').select('*').eq('id',inkflowStudioId).single();
-  if(studioError)throw new Error('O vínculo foi encontrado, mas não foi possível carregar o estúdio: '+(studioError.message||'erro desconhecido'));
+  if(studioError)throw new Error('Vínculo encontrado (studio_id '+inkflowStudioId+'), mas a leitura de studios falhou: '+(studioError.message||studioError.details||'erro desconhecido')+' (código '+(studioError.code||'sem código')+').');
   window.__inkflowStudio=studio;
   try{settingsWrite('studio',inkflowMapStudioSettings(studio));const {data:profile,error:profileError}=await inkflowSupabase.from('profiles').select('*').eq('id',uid).maybeSingle();if(profileError)console.warn('Não foi possível carregar o perfil remoto:',profileError.message);else if(profile){const pick=(keys,fallback='')=>{const col=inkflowPickColumn(profile,keys);return col?profile[col]??fallback:fallback;};settingsWrite('profile',{name:pick(['full_name','name','display_name']),email:pick(['email'],user.email||''),phone:pick(['phone','telephone']),role:pick(['role'],'Administrador')});}}catch(settingsLoadError){console.warn('Não foi possível atualizar o cache das configurações remotas:',settingsLoadError);}
   const rows=await inkflowFetchStudioRows('clients','*','created_at',false);
