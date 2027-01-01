@@ -1763,12 +1763,12 @@ async function inkflowFetchStudioRows(table,columns='*',orderColumn='created_at'
 function inkflowClientFromDb(row){return {id:row.id,name:row.name||'',cpf:row.cpf||'',email:row.email||'',phone:row.phone||'',birthday:row.birthday||'',address:row.address||'',street:row.street||'',number:row.number||'',complement:row.complement||'',city:row.city||'',state:row.state||'',zip:row.zip_code||'',notes:row.notes||'',color:row.color||'blue',createdAt:row.created_at||new Date().toISOString(),sessions:0,spent:0,last:'—'};}
 function inkflowArtistFromDb(row){return {id:row.id,dbId:row.id,name:row.name||'',email:row.email||'',phone:row.phone||'',model:row.payout_model||'percentage',value:Number(row.payout_value||0),currency:row.payout_currency||'BRL',status:row.status||'active',color:row.color||'',notes:row.notes||'',createdAt:row.created_at,updatedAt:row.updated_at};}
 function inkflowArtistPayload(a){return {studio_id:inkflowStudioId,name:String(a.name||'').trim(),email:a.email||null,phone:a.phone||null,payout_model:a.model||'percentage',payout_value:Number(a.value||0),payout_currency:a.currency||'BRL',status:a.status||'active',color:a.color||null,notes:a.notes||null,updated_at:new Date().toISOString()};}
-async function inkflowLoadStudioArtists(){const data=await inkflowFetchStudioRows('tattoo_artists','*','created_at',true);studioArtists.splice(0,studioArtists.length,...data.map(inkflowArtistFromDb));}
+async function inkflowLoadStudioArtists(){const data=await inkflowFetchStudioRows('tattoo_artists','id,studio_id,name,email,phone,payout_model,payout_value,payout_currency,status,color,notes,created_at,updated_at','created_at',true);studioArtists.splice(0,studioArtists.length,...data.map(inkflowArtistFromDb));}
 async function inkflowSaveStudioArtist(form,existing){if(!inkflowStudioId)throw new Error('Estúdio ativo não identificado.');const fd=new FormData(form);const payload=inkflowArtistPayload({name:fd.get('name'),email:fd.get('email'),phone:fd.get('phone'),model:fd.get('model'),value:fd.get('value'),currency:fd.get('currency'),status:existing?.status||'active',color:existing?.color,notes:existing?.notes});let q=inkflowSupabase.from('tattoo_artists');if(existing?.id)q=q.update(payload).eq('id',existing.id).eq('studio_id',inkflowStudioId).select('*').single();else q=q.insert(payload).select('*').single();const {data,error}=await q;if(error)throw error;const saved=inkflowArtistFromDb(data);if(existing){const i=studioArtists.findIndex(x=>String(x.id)===String(existing.id));if(i>=0)studioArtists.splice(i,1,saved);}else studioArtists.push(saved);return saved;}
 async function inkflowSetStudioArtistStatus(id,status){const {data,error}=await inkflowSupabase.from('tattoo_artists').update({status,updated_at:new Date().toISOString()}).eq('id',id).eq('studio_id',inkflowStudioId).select('*').single();if(error)throw error;const saved=inkflowArtistFromDb(data),i=studioArtists.findIndex(x=>String(x.id)===String(id));if(i>=0)studioArtists.splice(i,1,saved);return saved;}
 function inkflowPayoutFromDb(row){const account=demoAccounts.find(a=>String(a.dbId||a.id)===String(row.account_id));return {id:row.id,dbId:row.id,date:row.payout_date,value:Number(row.amount||0),note:row.notes||'',counterparty:studioArtists.find(a=>String(a.dbId||a.id)===String(row.artist_id))?.name||'Tatuador',artistId:row.artist_id,direction:'in',currency:row.currency||'BRL',accountId:account?.id||row.account_id||null,accountDbId:row.account_id||null,financeTransactionId:row.transaction_id||null};}
 async function inkflowLoadArtistPayouts(){
- const {data,error}=await inkflowSupabase.from('artist_payouts').select('*').eq('studio_id',inkflowStudioId).order('payout_date',{ascending:false});
+ const {data,error}=await inkflowSupabase.from('artist_payouts').select('id,studio_id,artist_id,transaction_id,amount,currency,payout_date,account_id,notes').eq('studio_id',inkflowStudioId).order('payout_date',{ascending:false});
  if(error)throw error;artistPayments.splice(0,artistPayments.length,...(data||[]).map(inkflowPayoutFromDb));
 }
 async function inkflowSaveArtistPayout(entry){
@@ -1826,7 +1826,7 @@ let inkflowFinanceCategories=[];
 function inkflowCategoryType(type){return type==='Receita'?'income':'expense';}
 function inkflowCategoryFromDb(row){return {id:row.id,dbId:row.id,name:row.name,categoryType:row.category_type,icon:row.icon||'📦',color:row.color||'#a0a0a0',environment:row.environment||'both',active:row.active!==false};}
 async function inkflowLoadFinanceCategories(){
- const {data,error}=await inkflowSupabase.from('finance_categories').select('*').eq('studio_id',inkflowStudioId).eq('active',true).order('name',{ascending:true});
+ const {data,error}=await inkflowSupabase.from('finance_categories').select('id,studio_id,name,category_type,icon,color,environment,active').eq('studio_id',inkflowStudioId).eq('active',true).order('name',{ascending:true});
  if(error)throw error;inkflowFinanceCategories=(data||[]).map(inkflowCategoryFromDb);
 }
 async function inkflowResolveFinanceCategory(name,type,environment){
@@ -1853,7 +1853,7 @@ function inkflowRecurringPayload(entry){
  return {studio_id:inkflowStudioId,description:String(entry.name||'').trim(),amount:Number(entry.value||0),currency:entry.currency||'BRL',category_id:entry.categoryId||null,environment:entry.scope==='Pessoal'?'personal':'studio',due_day:Math.max(1,Math.min(31,Number(entry.dueDay||1))),active:entry.active!==false,notes:JSON.stringify(meta)};
 }
 async function inkflowLoadRecurringExpenses(){
- const {data,error}=await inkflowSupabase.from('recurring_expenses').select('*').eq('studio_id',inkflowStudioId).order('created_at',{ascending:true});
+ const {data,error}=await inkflowSupabase.from('recurring_expenses').select('id,studio_id,description,amount,currency,category_id,environment,due_day,active,notes,created_at').eq('studio_id',inkflowStudioId).order('created_at',{ascending:true});
  if(error)throw error;
  demoFixedExpenses.splice(0,demoFixedExpenses.length,...(data||[]).map(inkflowRecurringFromDb));
 }
@@ -1881,7 +1881,7 @@ async function inkflowDeactivateRecurringExpense(entry){
 }
 
 function inkflowTransferFromDb(row){const from=demoAccounts.find(a=>String(a.id)===String(row.source_account_id)),to=demoAccounts.find(a=>String(a.id)===String(row.destination_account_id));return {id:row.id,dbId:row.id,transferDbId:row.id,desc:row.description||'Transferência',category:'Transferência',date:row.transfer_date||inkflowLocalDateISO(),type:'Transferência',value:Number(row.amount||0),currency:row.currency||'BRL',scope:'Transferência',account:from?.name||'',status:row.status==='completed'?'Realizada':row.status||'Realizada',isInternalTransfer:true,fromAccount:from?.name||'Conta de origem',toAccount:to?.name||'Conta de destino',fromAccountId:row.source_account_id,toAccountId:row.destination_account_id,fromCurrency:row.currency||'BRL',toCurrency:row.currency||'BRL',fromValue:Number(row.amount||0),toValue:Number(row.amount||0)};}
-async function inkflowLoadFinanceTransfers(){const {data,error}=await inkflowSupabase.from('finance_transfers').select('*').eq('studio_id',inkflowStudioId).order('transfer_date',{ascending:false});if(error)throw error;const remote=(data||[]).map(inkflowTransferFromDb);const localOnly=transactions.filter(t=>t.isInternalTransfer&&!t.transferDbId&&!t.dbId);transactions.splice(0,transactions.length,...transactions.filter(t=>!t.isInternalTransfer),...remote,...localOnly);}
+async function inkflowLoadFinanceTransfers(){const {data,error}=await inkflowSupabase.from('finance_transfers').select('id,studio_id,source_account_id,destination_account_id,amount,currency,transfer_date,description,status').eq('studio_id',inkflowStudioId).order('transfer_date',{ascending:false});if(error)throw error;const remote=(data||[]).map(inkflowTransferFromDb);const localOnly=transactions.filter(t=>t.isInternalTransfer&&!t.transferDbId&&!t.dbId);transactions.splice(0,transactions.length,...transactions.filter(t=>!t.isInternalTransfer),...remote,...localOnly);}
 function inkflowValidateTransfer(t){
  if(!inkflowStudioId)throw new Error('Estúdio ativo não identificado.');
  const from=demoAccounts.find(a=>String(a.dbId||a.id)===String(t.fromAccountId));
@@ -1920,7 +1920,7 @@ function inkflowFinanceTransactionFromDb(row){
  return {id:row.id,dbId:row.id,desc:row.description||'',category:inkflowFinanceCategories.find(c=>String(c.id)===String(row.category_id))?.name||'Outros',categoryId:row.category_id||null,date:row.transaction_date||inkflowLocalDateISO(),type,value:Number(row.amount||0),currency:row.currency||'BRL',scope:row.environment==='personal'?'Pessoal':'Estúdio',account:'',accountId:row.account_id||null,status:row.status==='paid'?(type==='Receita'?'Recebido':'Pago'):row.status==='received'?'Recebido':'Pendente',paymentDate:row.paid_date||null,clientId:row.client_id||null,artistId:row.artist_id||null,appointmentId:row.appointment_id||null,sourceType:row.source_type||null,sourceId:row.source_id||null,notes:row.notes||null,...(row.source_type==='balance_adjustment'?{isBalanceAdjustment:true}:{}),...(row.source_type==='recurring_expense_occurrence'?{fixedExpenseId:row.source_id,fixedOccurrenceIndex:Number(meta.occurrenceIndex||0),fixedDueDate:meta.dueDate||row.transaction_date,isFixedGenerated:true,recurring:true,recurrence:meta.recurrence||'Mensal'}:{})};
 }
 async function inkflowLoadFinanceTransactions(){
- const {data,error}=await inkflowSupabase.from('finance_transactions').select('*').eq('studio_id',inkflowStudioId).order('transaction_date',{ascending:false});
+ const {data,error}=await inkflowSupabase.from('finance_transactions').select('id,studio_id,transaction_type,description,amount,currency,transaction_date,due_date,paid_date,status,environment,category_id,account_id,client_id,artist_id,appointment_id,payment_method,notes,source_type,source_id,created_at,updated_at').eq('studio_id',inkflowStudioId).order('transaction_date',{ascending:false});
  if(error)throw error;
  const remote=(data||[]).map(row=>{const item=inkflowFinanceTransactionFromDb(row);if(row.source_type==='artist_payout'){item.artistPaymentId=row.source_id||null;const payout=artistPayments.find(p=>String(p.financeTransactionId)===String(row.id)||String(p.dbId)===String(row.source_id));if(payout){item.artistPaymentId=payout.dbId;item.accountId=payout.accountId;item.movementAccountId=payout.accountId;item.account=demoAccounts.find(a=>String(a.id)===String(payout.accountId))?.name||'';}}return item;});
  // Mantém apenas itens locais que não representam lançamentos financeiros comuns já persistidos.
@@ -2087,7 +2087,7 @@ async function inkflowRefreshDefaultAccountFlags(){
  demoAccounts.forEach(account=>{account.isDefault=String(defaults[account.currency]||'')===String(account.dbId||account.id);});
 }
 async function inkflowLoadFinanceAccounts(){
- const {data,error}=await inkflowSupabase.from('finance_accounts').select('*').eq('studio_id',inkflowStudioId).order('created_at',{ascending:true});
+ const {data,error}=await inkflowSupabase.from('finance_accounts').select('id,studio_id,name,account_type,environment,currency,balance,initial_balance,active,hidden,created_at,updated_at').eq('studio_id',inkflowStudioId).order('created_at',{ascending:true});
  if(error)throw error;
  const {data:studio,error:studioError}=await inkflowSupabase.from('studios').select('default_account_brl_id,default_account_usd_id,default_account_eur_id').eq('id',inkflowStudioId).single();if(studioError)throw studioError;window.__inkflowStudio={...(window.__inkflowStudio||{}),...studio};
  demoAccounts.splice(0,demoAccounts.length,...(data||[]).map(inkflowFinanceAccountFromDb));
@@ -2101,14 +2101,14 @@ function inkflowInvoiceMonth(period){return `${period}-01`;}
 function inkflowInvoiceFromDb(row,card){const period=String(row.reference_month||'').slice(0,7);return {id:row.id,dbId:row.id,cardId:row.card_id,period,cardName:card?.name||'Cartão',currency:card?.currency||'BRL',group:card?.group||'Pessoal',close:Number(card?.close||1),due:Number(card?.due||1),totalAmount:Number(row.total_amount||0),previousBalance:Number(row.previous_balance||0),paidAmount:Number(row.paid_amount||0),status:row.status||'open',createdAt:row.created_at};}
 function inkflowUuid(){return (window.crypto&&crypto.randomUUID)?crypto.randomUUID():null;}
 async function inkflowLoadCardsAndInvoices(){
- const {data:cards,error:cardError}=await inkflowSupabase.from('credit_cards').select('*').eq('studio_id',inkflowStudioId).order('created_at',{ascending:true});if(cardError)throw cardError;
+ const {data:cards,error:cardError}=await inkflowSupabase.from('credit_cards').select('id,studio_id,name,currency,environment,credit_limit,closing_day,due_day,active,hidden,created_at').eq('studio_id',inkflowStudioId).order('created_at',{ascending:true});if(cardError)throw cardError;
  demoCards.splice(0,demoCards.length,...(cards||[]).map(inkflowCardFromDb));
- const {data:invoices,error:invoiceError}=await inkflowSupabase.from('card_invoices').select('*').eq('studio_id',inkflowStudioId).order('reference_month',{ascending:false});if(invoiceError)throw invoiceError;
+ const {data:invoices,error:invoiceError}=await inkflowSupabase.from('card_invoices').select('id,studio_id,card_id,reference_month,previous_balance,total_amount,paid_amount,status,created_at').eq('studio_id',inkflowStudioId).order('reference_month',{ascending:false});if(invoiceError)throw invoiceError;
  cardInvoices.splice(0,cardInvoices.length,...(invoices||[]).map(r=>inkflowInvoiceFromDb(r,demoCards.find(c=>String(c.id)===String(r.card_id)))));
- const {data:purchases,error:purchaseError}=await inkflowSupabase.from('card_purchases').select('*').eq('studio_id',inkflowStudioId).order('purchase_date',{ascending:false});if(purchaseError)throw purchaseError;
+ const {data:purchases,error:purchaseError}=await inkflowSupabase.from('card_purchases').select('id,studio_id,card_id,invoice_id,description,amount,purchase_date,category_id,installment_number,installment_total,purchase_group_id').eq('studio_id',inkflowStudioId).order('purchase_date',{ascending:false});if(purchaseError)throw purchaseError;
  const loadedPurchases=(purchases||[]).map(r=>{const card=demoCards.find(c=>String(c.id)===String(r.card_id)),invoice=cardInvoices.find(x=>String(x.dbId)===String(r.invoice_id)),period=invoice?.period||(r.purchase_date||'').slice(0,7),cat=inkflowFinanceCategories.find(x=>String(x.id)===String(r.category_id));return {id:r.id,dbId:r.id,desc:r.description,category:cat?.name||'Compras no cartão',date:r.purchase_date,type:'Despesa',value:Number(r.amount||0),currency:card?.currency||'BRL',scope:card?.group||'Pessoal',account:card?.name||'Cartão',status:'Pendente',isCreditCardPurchase:true,cardId:r.card_id,invoicePeriod:period,purchaseGroupId:r.purchase_group_id||r.id,installmentNumber:Number(r.installment_number||1),installmentCount:Number(r.installment_total||1),categoryId:r.category_id,invoiceDbId:r.invoice_id};});
  transactions.splice(0,transactions.length,...transactions.filter(t=>!t.isCreditCardPurchase&&!t.isCardInvoiceAdjustment&&!t.isCardInvoiceCarry&&!t.isCardInvoicePayment),...loadedPurchases);
- const {data:payments,error:paymentError}=await inkflowSupabase.from('card_invoice_payments').select('*').eq('studio_id',inkflowStudioId).order('payment_date',{ascending:false});if(paymentError)throw paymentError;
+ const {data:payments,error:paymentError}=await inkflowSupabase.from('card_invoice_payments').select('id,studio_id,invoice_id,account_id,amount,payment_date,created_at').eq('studio_id',inkflowStudioId).order('payment_date',{ascending:false});if(paymentError)throw paymentError;
  cardInvoicePayments.splice(0,cardInvoicePayments.length,...(payments||[]).map(r=>{const inv=cardInvoices.find(x=>String(x.dbId)===String(r.invoice_id));return {id:r.id,dbId:r.id,invoiceDbId:r.invoice_id,cardId:inv?.cardId,period:inv?.period,amount:Number(r.amount||0),date:r.payment_date,accountId:r.account_id,voided:false};}).filter(x=>x.cardId&&x.period));
  demoCards.forEach(card=>{cardRecalculateUsed(card);});
  cardInvoices.forEach(inv=>{const card=demoCards.find(c=>String(c.id)===String(inv.cardId));if(card)cardInvoiceSyncRecord(card,inv.period);});
@@ -2205,7 +2205,7 @@ async function inkflowInitializeWorkspace(onCoreReady){
   // Clientes e tatuadores são necessários para montar a agenda; por isso a agenda
   // só é carregada depois que ambos estiverem disponíveis.
   const [clientRows]=await Promise.all([
-   inkflowFetchStudioRows('clients','*','created_at',false),
+   inkflowFetchStudioRows('clients','id,studio_id,name,cpf,email,phone,birthday,address,street,number,complement,city,state,zip_code,notes,color,created_at','created_at',false),
    inkflowLoadStudioArtists()
   ]);
   clients.splice(0,clients.length,...clientRows.map(inkflowClientFromDb));
@@ -2243,7 +2243,7 @@ function inkflowAppointmentPayload(a){
  return {studio_id:inkflowStudioId,client_id:client?.id||null,artist_id:artist?.dbId||artist?.id||null,appointment_date:a.date,start_time:start,duration_minutes:minutes,tattoo_description:a.isEvent?(a.eventTitle||'Evento'):(a.type||null),total_value:Number(a.total||0),deposit_value:Number(a.deposit||0),currency:a.currency||'BRL',status:a.status||'Confirmado',color:a.color||null,notes:a.isEvent?(a.eventDescription||null):(a.observation||null),is_event:!!a.isEvent,updated_at:new Date().toISOString()};
 }
 async function inkflowLoadAppointments(){
- const data=await inkflowFetchStudioRows('appointments','*','appointment_date',true);
+ const data=await inkflowFetchStudioRows('appointments','id,studio_id,client_id,artist_id,appointment_date,start_time,duration_minutes,tattoo_description,total_value,deposit_value,currency,status,color,notes,is_event,created_at,updated_at','appointment_date',true);
  appointments.splice(0,appointments.length,...data.map(inkflowAppointmentFromDb));
  await inkflowLoadAppointmentPaymentHistory();
 }
@@ -2386,7 +2386,7 @@ async function inkflowSyncAppointmentPaymentsToSupabase(ap){
  await inkflowReconcileFinanceAccountBalances();
 }
 function inkflowAnamnesisFromDb(row){const a=row.answers||{};const ap=appointments.find(x=>String(x.dbId||'')===String(row.appointment_id));return {...a,id:row.id,dbId:row.id,clientId:row.client_id,clientName:clients.find(c=>String(c.id)===String(row.client_id))?.name||a.clientName||'',appointmentId:ap?.id||null,appointmentDbId:row.appointment_id||null,status:(row.status==='completed'?'Concluída':row.status==='pending'?'Pendente':row.status||'Concluída'),completedAt:row.completed_at||null};}
-async function inkflowLoadAnamneses(){const data=await inkflowFetchStudioRows('anamneses','*','created_at',false);anamneses.splice(0,anamneses.length,...data.map(inkflowAnamnesisFromDb));}
+async function inkflowLoadAnamneses(){const data=await inkflowFetchStudioRows('anamneses','id,studio_id,client_id,appointment_id,answers,status,completed_at,created_at,updated_at','created_at',false);anamneses.splice(0,anamneses.length,...data.map(inkflowAnamnesisFromDb));}
 async function inkflowSaveAnamnesis(record){
  if(!inkflowStudioId)throw new Error('Estúdio ativo não identificado.');
  const client=clients.find(c=>String(c.id)===String(record.clientId));if(!client?.id)throw new Error('Cliente não encontrado no estúdio.');
@@ -2406,7 +2406,7 @@ async function inkflowSaveAnamnesis(record){
  const {data,error}=await query;if(error)throw error;return inkflowAnamnesisFromDb(data);
 }
 function inkflowSessionFromDb(row){const client=clients.find(c=>String(c.id)===String(row.client_id));const artist=studioArtists.find(a=>String(a.id)===String(row.artist_id));const ap=appointments.find(a=>String(a.dbId||'')===String(row.appointment_id));return {id:row.id,dbId:row.id,clientId:row.client_id,client:client?.name||'',artistId:row.artist_id||null,artist:artist?.name||'',appointmentId:ap?.id||null,appointmentDbId:row.appointment_id||null,date:row.session_date,description:row.description||'',value:Number(row.value||0),currency:row.currency||'BRL',notes:row.notes||'',status:'Realizada'};}
-async function inkflowLoadSessions(){const data=await inkflowFetchStudioRows('sessions','*','session_date',false);tattooSessions.splice(0,tattooSessions.length,...data.map(inkflowSessionFromDb));}
+async function inkflowLoadSessions(){const data=await inkflowFetchStudioRows('sessions','id,studio_id,client_id,artist_id,appointment_id,session_date,description,value,currency,notes,created_at','session_date',false);tattooSessions.splice(0,tattooSessions.length,...data.map(inkflowSessionFromDb));}
 async function inkflowSaveSession(record){
  if(!inkflowStudioId)throw new Error('Estúdio ativo não identificado.');
  const clientMatches=clients.filter(c=>String(c.id)===String(record.clientId)||String(c.name).trim().toLocaleLowerCase('pt-BR')===String(record.client||'').trim().toLocaleLowerCase('pt-BR'));
