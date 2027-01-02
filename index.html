@@ -1110,7 +1110,7 @@ function settingsValidateBackup(backup){if(!backup||backup.format!=='InkFlowBack
 const defaultStudioSettings={name:'InkFlow Studio',cnpj:'',email:'',phone:'',timezone:'America/Sao_Paulo',currency:'BRL',address:''};
 const defaultProfileSettings={name:'',email:'',phone:'',role:'Administrador'};
 const defaultWhatsAppSettings={provider:'manual',confirmation:'Olá, {{nome}}! Passando para confirmar sua sessão no dia {{data}} às {{horario}}. Qualquer dúvida, estamos à disposição.'};
-const INKFLOW_VERSION = '2.320';
+const INKFLOW_VERSION = '2.321';
 function renderSettings(){
  const studio=settingsRead('studio',defaultStudioSettings),profile=settingsRead('profile',defaultProfileSettings),wa=settingsRead('whatsapp',{...defaultWhatsAppSettings,confirmation:messageRules.find(r=>r.id==='reminder')?.body||defaultWhatsAppSettings.confirmation});
  const btgCards=demoCards.filter(c=>String(c.name||'').toLocaleLowerCase('pt-BR').includes('btg'));
@@ -1150,6 +1150,25 @@ async function syncFixedExpenseDueTransactions(){
    const start=new Date(x.startDate+'T12:00:00');if(Number.isNaN(start.getTime()))continue;
    const legacyInitial=transactions.find(t=>!t.fixedExpenseId&&t.type==='Despesa'&&t.recurring&&String(t.desc||'')===String(x.name||'')&&String(t.date||'')===String(x.startDate||'')&&Number(t.value||0)===Number(x.value||0)&&String(t.currency||'BRL')===String(x.currency||'BRL'));
    if(legacyInitial)Object.assign(legacyInitial,{fixedExpenseId:x.id,fixedDueDate:x.startDate,fixedPeriod:`${x.recurrence}:0`,fixedOccurrenceIndex:0,isFixedGenerated:true});
+   // v2.321 — reconcilia ocorrências com o Supabase antes de gerar novas.
+   // Evita duplicar meses quando a lista em memória ainda não contém todos os registros.
+   const knownOccurrenceIndexes=new Set();
+   const knownOccurrenceMonths=new Set();
+   if(x.dbId&&window.__inkflowUser){
+    const {data:existingRows,error:existingError}=await inkflowSupabase.from('finance_transactions').select('transaction_date,notes').eq('studio_id',inkflowStudioId).eq('source_type','recurring_expense_occurrence').eq('source_id',x.dbId);
+    if(existingError)throw existingError;
+    for(const row of existingRows||[]){
+     const rowDate=String(row.transaction_date||'');
+     if(rowDate.length>=7)knownOccurrenceMonths.add(rowDate.slice(0,7));
+     try{const meta=JSON.parse(String(row.notes||''))?.inkflowRecurringOccurrence||{};const idx=Number(meta.occurrenceIndex);if(Number.isInteger(idx)&&idx>=0)knownOccurrenceIndexes.add(idx);}catch(e){}
+    }
+   }
+   for(const t of transactions){
+    if(String(t.fixedExpenseId)===String(x.id)||String(t.sourceId)===String(x.dbId||x.id)){
+     const idx=Number(t.fixedOccurrenceIndex);if(Number.isInteger(idx)&&idx>=0)knownOccurrenceIndexes.add(idx);
+     const rowDate=String(t.fixedDueDate||t.date||'');if(rowDate.length>=7)knownOccurrenceMonths.add(rowDate.slice(0,7));
+    }
+   }
    const occurrenceLimit=x.recurrence==='Mensal'?24:10;
    for(let i=0;i<occurrenceLimit;i++){
     let year,month,day;
@@ -1158,7 +1177,7 @@ async function syncFixedExpenseDueTransactions(){
     const occurrenceOverride=x.singleOccurrenceOverrides&&x.singleOccurrenceOverrides[i]||null;
     if(occurrenceOverride&&occurrenceOverride.deleted)continue;
     let date=fixedExpenseDate(year,month,day);if(x.dateOverrides&&x.dateOverrides[i])date=x.dateOverrides[i];if(occurrenceOverride&&occurrenceOverride.date)date=occurrenceOverride.date;
-    const exists=transactions.some(t=>String(t.fixedExpenseId)===String(x.id)&&(
+    const exists=knownOccurrenceIndexes.has(i)||knownOccurrenceMonths.has(date.slice(0,7))||transactions.some(t=>String(t.fixedExpenseId)===String(x.id)&&(
      (Number.isInteger(t.fixedOccurrenceIndex)&&t.fixedOccurrenceIndex===i)||
      (!Number.isInteger(t.fixedOccurrenceIndex)&&String(t.fixedDueDate||t.date||'').slice(0,7)===date.slice(0,7))
     ));
@@ -1173,12 +1192,13 @@ async function syncFixedExpenseDueTransactions(){
       const saved=await inkflowSaveFinanceTransaction({...generated,sourceType:'recurring_expense_occurrence',sourceId:x.dbId,notes:JSON.stringify(marker)});
       Object.assign(generated,saved,{fixedExpenseId:x.id,fixedOccurrenceIndex:i,fixedDueDate:date,isFixedGenerated:true,recurring:true,recurrence:x.recurrence,sourceType:'recurring_expense_occurrence',sourceId:x.dbId});
       transactions.push(generated);
+      knownOccurrenceIndexes.add(i);knownOccurrenceMonths.add(date.slice(0,7));
      }catch(err){
       console.error('Falha ao salvar ocorrência recorrente:',err);
       toast('Uma despesa recorrente não foi sincronizada: '+(err.message||'erro'));
       throw err;
      }
-    }else transactions.push(generated);
+    }else{transactions.push(generated);knownOccurrenceIndexes.add(i);knownOccurrenceMonths.add(date.slice(0,7));}
    }
   }
  })();
