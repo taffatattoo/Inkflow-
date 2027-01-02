@@ -1120,7 +1120,7 @@ function settingsValidateBackup(backup){if(!backup||backup.format!=='InkFlowBack
 const defaultStudioSettings={name:'InkFlow Studio',cnpj:'',email:'',phone:'',timezone:'America/Sao_Paulo',currency:'BRL',address:''};
 const defaultProfileSettings={name:'',email:'',phone:'',role:'Administrador'};
 const defaultWhatsAppSettings={provider:'manual',confirmation:'Olá, {{nome}}! Passando para confirmar sua sessão no dia {{data}} às {{horario}}. Qualquer dúvida, estamos à disposição.'};
-const INKFLOW_VERSION = '2.328';
+const INKFLOW_VERSION = '2.329';
 function renderSettings(){
  const studio=settingsRead('studio',defaultStudioSettings),profile=settingsRead('profile',defaultProfileSettings),wa=settingsRead('whatsapp',{...defaultWhatsAppSettings,confirmation:messageRules.find(r=>r.id==='reminder')?.body||defaultWhatsAppSettings.confirmation});
  const btgCards=demoCards.filter(c=>String(c.name||'').toLocaleLowerCase('pt-BR').includes('btg'));
@@ -2551,7 +2551,8 @@ async function inkflowSaveClient(form,existing){
  const payload={studio_id:inkflowStudioId,name:String(fd.get('name')||'').trim(),cpf:fd.get('cpf')||null,street:street||null,number:number||null,complement:complement||null,city:city||null,state:uf||null,zip_code:zip||null,address:[street,number,complement,city,uf,zip].filter(Boolean).join(', ')||null,phone:fd.get('phone')||null,email:fd.get('email')||null,birthday:fd.get('birthday')||null,notes:fd.get('notes')||null,color:existing?.color||'blue',updated_at:new Date().toISOString()};
  let query=inkflowSupabase.from('clients');if(existing?.id)query=query.update(payload).eq('id',existing.id).eq('studio_id',inkflowStudioId).select('*').single();else query=query.insert(payload).select('*').single();
  const {data,error}=await query;if(error)throw error;const saved=inkflowClientFromDb(data);
- if(existing){const idx=clients.findIndex(x=>String(x.id)===String(existing.id));if(idx>=0)clients.splice(idx,1,saved);}else clients.unshift(saved);
+ // A lista local é atualizada exclusivamente pelo submit do clientForm,
+ // que substitui o registro otimista pelo ID definitivo retornado pelo Supabase.
  return saved;
 }
 // v2.243 — guarda central de navegação: sem sessão, somente login/cadastro/recuperação ficam acessíveis.
