@@ -1110,7 +1110,7 @@ function settingsValidateBackup(backup){if(!backup||backup.format!=='InkFlowBack
 const defaultStudioSettings={name:'InkFlow Studio',cnpj:'',email:'',phone:'',timezone:'America/Sao_Paulo',currency:'BRL',address:''};
 const defaultProfileSettings={name:'',email:'',phone:'',role:'Administrador'};
 const defaultWhatsAppSettings={provider:'manual',confirmation:'Olá, {{nome}}! Passando para confirmar sua sessão no dia {{data}} às {{horario}}. Qualquer dúvida, estamos à disposição.'};
-const INKFLOW_VERSION = '2.318';
+const INKFLOW_VERSION = '2.319';
 function renderSettings(){
  const studio=settingsRead('studio',defaultStudioSettings),profile=settingsRead('profile',defaultProfileSettings),wa=settingsRead('whatsapp',{...defaultWhatsAppSettings,confirmation:messageRules.find(r=>r.id==='reminder')?.body||defaultWhatsAppSettings.confirmation});
  const btgCards=demoCards.filter(c=>String(c.name||'').toLocaleLowerCase('pt-BR').includes('btg'));
@@ -1256,13 +1256,13 @@ function cardInvoiceRecord(card,period,create=true){if(!card||!period)return nul
 function cardInvoiceHistoricalCard(rec){
  if(!rec)return null;
  const cardId=String(rec.cardId||'');
- let current=demoCards.find(c=>String(c.dbId||c.id)===cardId||String(c.id)===cardId);
- // Faturas legadas podem guardar um ID local antigo. Associar pelo nome só é seguro quando a combinação nome/moeda é única.
- if(!current){
-  const norm=v=>String(v||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
-  const matches=demoCards.filter(c=>norm(c.name)===norm(rec.cardName)&&String(c.currency||'BRL')===String(rec.currency||'BRL')&&c.status!=='deleted');
-  if(matches.length===1)current=matches[0];
- }
+ const norm=v=>String(v||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
+ // A configuração atual do cartão é a fonte de verdade para o vencimento. Primeiro
+ // resolvemos pelo nome+moeda quando a combinação é única; isso evita que um ID
+ // local legado ou reaproveitado associe a fatura a outro cadastro/cartão antigo.
+ const matches=demoCards.filter(c=>norm(c.name)===norm(rec.cardName)&&String(c.currency||'BRL')===String(rec.currency||'BRL')&&c.status!=='deleted');
+ if(matches.length===1)return matches[0];
+ const current=demoCards.find(c=>String(c.dbId||c.id)===cardId||String(c.id)===cardId);
  if(current)return current;
  return {id:rec.cardId,name:rec.cardName||'Cartão excluído',currency:rec.currency||'BRL',group:rec.group||'Pessoal',close:rec.close==null?null:Number(rec.close),due:rec.due==null?null:Number(rec.due),closing_day:rec.close==null?null:Number(rec.close),due_day:rec.due==null?null:Number(rec.due),limit:0,used:0,status:'deleted',historical:true};
 }
