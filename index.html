@@ -872,12 +872,20 @@ function forecastAppointmentsForPeriod(period){
   return !isNaN(d)&&d>=start&&d<period.end;
  })());
 }
+// Usa os pagamentos do próprio agendamento; quando a lista não foi carregada,
+// recupera os recebimentos já registrados no Financeiro pelo vínculo do agendamento.
+function forecastAppointmentPaymentsTotal(ap){
+ const current=appointmentPaymentList(ap);
+ if(current.length)return current.reduce((sum,p)=>sum+Number(p.value||0),0);
+ const linked=transactions.filter(t=>String(t.appointmentId||'')===String(ap.dbId||'')&&t.type==='Receita'&&['Recebido','Pago'].includes(String(t.status||'').trim())&&(!t.sourceType||t.sourceType==='appointment_payment'));
+ return linked.reduce((sum,t)=>sum+Math.max(0,Number(t.value||0)),0);
+}
 function forecastTotalsForPeriod(period){
  const items=forecastAppointmentsForPeriod(period);
  const totals=['BRL','USD','EUR'].map(currency=>({
   currency,
   total:items.filter(a=>(a.currency||'BRL')===currency)
-   .reduce((sum,a)=>sum+Math.max(0,Number(a.total||0)-appointmentPaymentsTotal(a)),0)
+   .reduce((sum,a)=>sum+Math.max(0,Number(a.total||0)-forecastAppointmentPaymentsTotal(a)),0)
  })).filter(x=>x.total>0);
  return {items,totals,value:totals.length?totals.map(x=>moneyIn(x.total,x.currency)).join(' · '):moneyIn(0,'BRL')};
 }
@@ -1112,7 +1120,7 @@ function settingsValidateBackup(backup){if(!backup||backup.format!=='InkFlowBack
 const defaultStudioSettings={name:'InkFlow Studio',cnpj:'',email:'',phone:'',timezone:'America/Sao_Paulo',currency:'BRL',address:''};
 const defaultProfileSettings={name:'',email:'',phone:'',role:'Administrador'};
 const defaultWhatsAppSettings={provider:'manual',confirmation:'Olá, {{nome}}! Passando para confirmar sua sessão no dia {{data}} às {{horario}}. Qualquer dúvida, estamos à disposição.'};
-const INKFLOW_VERSION = '2.327';
+const INKFLOW_VERSION = '2.328';
 function renderSettings(){
  const studio=settingsRead('studio',defaultStudioSettings),profile=settingsRead('profile',defaultProfileSettings),wa=settingsRead('whatsapp',{...defaultWhatsAppSettings,confirmation:messageRules.find(r=>r.id==='reminder')?.body||defaultWhatsAppSettings.confirmation});
  const btgCards=demoCards.filter(c=>String(c.name||'').toLocaleLowerCase('pt-BR').includes('btg'));
